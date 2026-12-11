@@ -1,0 +1,201 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { applyAction, computeAttacks, joinGame, newGame, priorityOf, splitGame, type Action, type Game, type Seat } from "../client/src/game";
+import { validateDeck } from "../client/src/deckStore";
+import { matchCard, type Card } from "../client/src/cards";
+
+const C = (o: Partial<Card> & Pick<Card, "id" | "category" | "name">): Card => ({ serial: o.id, effect: "x", ...o }) as Card;
+const defs: Record<string, Card> = Object.fromEntries([
+  C({ id: "uni-1", category: "unit", name: "Guerreiro", attack: 3, health: 4, attackArrows: ["N"], placeArrows: ["E"], range: "melee" }),
+  C({ id: "uni-2", category: "unit", name: "Arqueiro", attack: 2, health: 3, attackArrows: ["N"], placeArrows: [], range: "ranged" }),
+  C({ id: "pro-1", category: "protagonist", name: "Heroi", attack: 1, health: 5, attackArrows: [], placeArrows: [] }),
+  C({ id: "hab-1", category: "ability", name: "Raio" }),
+  C({ id: "rel-1", category: "relic", name: "Espada" }),
+  C({ id: "cam-1", category: "field", name: "Floresta", arrows: { up: true, down: false } }),
+].map((c) => [c.id, c]));
+const deck = { "uni-1": 6, "uni-2": 6, "pro-1": 1, "hab-1": 6, "rel-1": 6, "cam-1": 6 };
+
+const fresh = (): Game => { const g = newGame([deck, deck], defs); g.phase = "main1A"; return g; };
+function give(g: Game, seat: Seat, cid: string): string {
+  const p = g.players[seat];
+  const inDeck = p.deck.find((u) => g.inst[u] === cid);
+  if (inDeck) { p.deck = p.deck.filter((u) => u !== inDeck); p.hand.push(inDeck); return inDeck; }
+  return p.hand.find((u) => g.inst[u] === cid)!;
+}
+const run = (g: Game, a: Action): Game => { const r = applyAction(g, a); assert.equal(r.error, undefined, `${a.t}: ${r.error}`); return r.g; };
+const bad = (g: Game, a: Action, re: RegExp) => { const r = applyAction(g, a); assert.match(r.error ?? "(sem erro)", re); };
+function put(g: Game, seat: Seat, cid: string, col: number, row: number, facing: "N" | "S" = seat === 0 ? "N" : "S"): { g: Game; uid: string } {
+  const uid = give(g, seat, cid);
+  const free = g.free; g.free = true;
+  const r = applyAction(g, { t: "place", uid, col, row, facing, how: "normal" });
+  assert.equal(r.error, undefined);
+  r.g.free = free;
+  return { g: r.g, uid };
+}
+const advance = (g: Game, seat: Seat): Game => {
+  g = run(g, { t: "declare", seat, kind: "phase", text: "avançar", action: { t: "advance" } });
+  g = run(g, { t: "pass", seat: priorityOf(g) });
+  g = run(g, { t: "pass", seat: priorityOf(g) });
+  return run(g, { t: "resolveTop" });
+};
+
+test("deck: 49, 50, 51 cartas e limite de cópias", () => {
+  const info = (id: string) => ({ name: id, category: "unit" });
+  const mk = (n: number) => { const d: Record<string, number> = {}; let left = n, i = 0; while (left > 0) { const q = Math.min(4, left); d[`c${i++}`] = q; left -= q; } return d; };
+  assert.match(validateDeck("D", mk(49), info).join(), /Falta 1 carta/);
+  assert.deepEqual(validateDeck("D", mk(50), info), []);
+  assert.match(validateDeck("D", mk(51), info).join(), /1 carta a mais/);
+  assert.match(validateDeck("D", { ...mk(46), x: 5 }, info).join(), /máximo é 4/);
+  assert.match(validateDeck("", mk(50), info).join(), /nome/);
+});
+test("deck: sem limite de cópias e Protagonista 1 por nome", () => {
+  const info = (id: string) => (id === "u" ? { name: "U", category: "unit", unlimited: true } : id.startsWith("p") ? { name: "Heroi", category: "protagonist" } : { name: id, category: "unit" });
+  assert.deepEqual(validateDeck("D", { u: 50 }, info), []);
+  assert.match(validateDeck("D", { u: 48, p1: 1, p2: 1 }, info).join(), /1 carta de cada nome/);
+  assert.match(validateDeck("D", { u: 48, p1: 2 }, info).join(), /1 carta de cada nome/);
+});
+test("busca por nome, subtipo e acento", () => {
+  const c = C({ id: "a", category: "unit", name: "Eli, Leitora Assídua", subtypes: ["Escritora"] });
+  assert.ok(matchCard(c, "leitora") && matchCard(c, "assidua") && matchCard(c, "escritora eli") && !matchCard(c, "xyz"));
+});
+test("início: 5 cartas na mão, 20 de vida, deck restante", () => {
+  const g = newGame([deck, deck], defs);
+  for (const s of [0, 1] as const) { assert.equal(g.players[s].hand.length, 5); assert.equal(g.players[s].life, 20); assert.equal(g.players[s].deck.length, 31 - 5); }
+});
+test("posicionamento: só linha de trás, 1 normal por turno, por efeito só nas setas azuis", () => {
+  let g = fresh();
+  const a = give(g, 0, "uni-1"), b = give(g, 0, "uni-1"), c = give(g, 0, "uni-1");
+  bad(g, { t: "place", uid: a, col: 2, row: 3, facing: "N", how: "normal" }, /linha de trás/);
+  g = run(g, { t: "place", uid: a, col: 2, row: 4, facing: "N", how: "normal" });
+  bad(g, { t: "place", uid: b, col: 3, row: 4, facing: "N", how: "normal" }, /já fez/);
+  g = run(g, { t: "place", uid: b, col: 3, row: 4, facing: "N", how: "effect" }); // seta azul E do Guerreiro em (2,4)
+  bad(g, { t: "place", uid: c, col: 5, row: 4, facing: "N", how: "effect" }, /setas azuis/);
+  bad(g, { t: "place", uid: c, col: 2, row: 4, facing: "N", how: "effect" }, /casa livre/);
+});
+test("movimento e rotação: limites por turno", () => {
+  let { g, uid } = put(fresh(), 0, "uni-1", 2, 4);
+  bad(g, { t: "moveUnit", uid, col: 2, row: 3 }, /entraram neste turno/);
+  g = run(g, { t: "nextTurn" });
+  bad(g, { t: "moveUnit", uid, col: 2, row: 2 }, /1 casa/);
+  g = run(g, { t: "moveUnit", uid, col: 3, row: 3 }); // diagonal
+  bad(g, { t: "moveUnit", uid, col: 3, row: 2 }, /já se moveu/);
+  g = run(g, { t: "rotate", uid, facing: "E" });
+  bad(g, { t: "rotate", uid, facing: "W" }, /já rotacionou/);
+  g.free = true; g = run(g, { t: "rotate", uid, facing: "W" });
+});
+test("indicadores: começam iguais aos impressos, mudam sem alterar a carta", () => {
+  let { g, uid } = put(fresh(), 0, "uni-1", 2, 4);
+  assert.deepEqual([g.units[0].atk, g.units[0].hp], [3, 4]);
+  g = run(g, { t: "stat", uid, stat: "hp", delta: -2 });
+  g = run(g, { t: "stat", uid, stat: "atk", delta: -9 });
+  assert.deepEqual([g.units[0].atk, g.units[0].hp], [0, 2]);
+  assert.equal(g.defs["uni-1"].health, 4);
+  assert.equal(g.units[0].hp > 0, true); // não destrói sozinho
+});
+test("pilha: prioridade, passes, resolução e bloqueio durante a resolução", () => {
+  let g = fresh();
+  const uid = give(g, 0, "uni-1");
+  const place = { t: "place", uid, col: 0, row: 4, facing: "N", how: "normal" } as const;
+  bad(g, { t: "declare", seat: 1, kind: "place", text: "x", action: place }, /prioridade/);
+  g = run(g, { t: "declare", seat: 0, kind: "place", text: "Posicionar", action: place });
+  assert.equal(g.stack.length, 1); assert.equal(g.units.length, 0); assert.equal(priorityOf(g), 1);
+  bad(g, { t: "pass", seat: 0 }, /prioridade/);
+  g = run(g, { t: "pass", seat: 1 }); assert.equal(priorityOf(g), 0);
+  g = run(g, { t: "pass", seat: 0 }); assert.equal(g.resolving, true);
+  bad(g, { t: "declare", seat: 0, kind: "effect", text: "x" }, /resolvendo/);
+  g = run(g, { t: "resolveTop" });
+  assert.equal(g.units.length, 1); assert.equal(g.stack.length, 0); assert.equal(g.resolving, false); assert.equal(priorityOf(g), 0);
+});
+test("pilha LIFO: resposta resolve antes", () => {
+  let g = fresh();
+  g = run(g, { t: "declare", seat: 0, kind: "effect", text: "primeiro" });
+  g = run(g, { t: "declare", seat: 1, kind: "effect", text: "resposta" });
+  g = run(g, { t: "pass", seat: 0 }); g = run(g, { t: "pass", seat: 1 });
+  g = run(g, { t: "resolveTop" });
+  assert.equal(g.stack[0].text, "primeiro"); assert.equal(g.resolving, true);
+  g = run(g, { t: "resolveTop" });
+  assert.equal(g.stack.length, 0);
+});
+test("fases passam pela pilha e prioridade alterna entre turnos", () => {
+  let g = newGame([deck, deck], defs); // turno 1: jogador 0 é o do turno
+  assert.equal(g.phase, "draw");
+  g = advance(g, 0); assert.equal(g.phase, "standby");
+});
+test("fases: 1B e 2B começam com o oponente; fim do turno troca o jogador", () => {
+  let g = newGame([deck, deck], defs);
+  g.phase = "main1B"; assert.equal(priorityOf(g), 1);
+  g.phase = "main2B"; assert.equal(priorityOf(g), 1);
+  g.phase = "main1A"; assert.equal(priorityOf(g), 0);
+  g.phase = "end";
+  g = run(g, { t: "declare", seat: 0, kind: "phase", text: "fim", action: { t: "advance" } });
+  bad(g, { t: "declare", seat: 1, kind: "phase", text: "de novo", action: { t: "advance" } }, /pilha vazia/);
+  g = run(g, { t: "pass", seat: 1 }); g = run(g, { t: "pass", seat: 0 }); g = run(g, { t: "resolveTop" });
+  assert.deepEqual([g.turn, g.active, g.phase, priorityOf(g)], [2, 1, "draw", 1]); // prioridade alterna a cada turno
+  g.phase = "main1B"; assert.equal(priorityOf(g), 0);
+});
+test("restrições de fase: Unidade só nas Principais; Habilidade não na Concretização", () => {
+  const g = newGame([deck, deck], defs);
+  const uid = give(g, 0, "uni-1");
+  bad(g, { t: "declare", seat: 0, kind: "place", text: "x", action: { t: "place", uid, col: 0, row: 4, facing: "N", how: "normal" } }, /Fases Principais/);
+  g.phase = "battleResolve"; bad(g, { t: "declare", seat: 0, kind: "ability", text: "x" }, /Habilidades/);
+  g.phase = "battleDamage"; run(g, { t: "declare", seat: 0, kind: "ability", text: "x" });
+});
+test("esgotamento: comprar sem cartas registra a derrota, sem encerrar", () => {
+  let g = fresh(); g.players[1].deck = [];
+  g = run(g, { t: "draw", seat: 1 });
+  assert.deepEqual(g.exhausted, [1]);
+});
+test("Campo: um por jogador; Relíquia: vincular, revelar e ir ao cemitério com a Unidade", () => {
+  let g = fresh();
+  const f1 = give(g, 0, "cam-1"), f2 = give(g, 0, "cam-1");
+  g = run(g, { t: "field", uid: f1, flipped: true });
+  bad(g, { t: "field", uid: f2, flipped: false }, /Remova o Campo/);
+  const { g: g2, uid } = put(g, 0, "uni-1", 2, 4); g = g2;
+  const rel = give(g, 0, "rel-1");
+  g = run(g, { t: "attach", relic: rel, unit: uid });
+  assert.equal(g.units[0].relics.length, 1);
+  g = run(g, { t: "detach", relic: rel });
+  assert.ok(g.revealed.includes(rel) && g.players[0].hand.includes(rel));
+  g = run(g, { t: "attach", relic: rel, unit: uid });
+  assert.ok(!g.revealed.includes(rel));
+  g = run(g, { t: "move", uid, to: "grave" });
+  assert.ok(g.players[0].grave.includes(uid) && g.players[0].grave.includes(rel) && g.units.length === 0);
+});
+test("combate: ataques simultâneos, dano só em oponentes, destruição manual", () => {
+  let g = fresh();
+  g = put(g, 0, "uni-1", 2, 3).g;
+  const e = put(g, 1, "uni-1", 2, 2); g = e.g;
+  const ally = put(g, 0, "uni-1", 0, 3); g = ally.g; // seta N para (0,2): vazio
+  assert.equal(computeAttacks(g).length, 2); // a Unidade aliada aponta para casa vazia: sem ataque
+  g.phase = "battleResolve"; bad(g, { t: "calcDamage" }, /Etapa de dano/);
+  g.phase = "battleDamage"; g = run(g, { t: "calcDamage" });
+  g.phase = "battleResolve"; g = run(g, { t: "applyDamage" });
+  assert.deepEqual(g.units.slice(0, 2).map((u) => u.hp), [1, 1]); // recebem 3 de dano simultâneo cada
+  assert.equal(g.units.length, 3);
+  g = run(g, { t: "stat", uid: e.uid, stat: "hp", delta: -1 });
+  g = run(g, { t: "destroyZero" });
+  assert.ok(g.players[1].grave.includes(e.uid) && g.units.length === 2);
+});
+test("combate: zona imaginária e escolha de alvo à distância", () => {
+  let g = fresh();
+  g = put(g, 0, "uni-1", 2, 0).g; // linha de trás do oponente, seta N
+  let at = computeAttacks(g);
+  assert.deepEqual(at[0].cands, ["p:1"]);
+  const archer = put(g, 0, "uni-2", 4, 1); g = archer.g;
+  g = put(g, 1, "uni-1", 4, 0).g;
+  at = computeAttacks(g).filter((a) => a.uid === archer.uid);
+  assert.equal(at[0].cands.length, 2); // unidade inimiga e jogador, à escolha
+  g = run(g, { t: "choose", key: at[0].key, pick: "p:1" });
+  g.phase = "battleDamage"; g = run(g, { t: "calcDamage" });
+  assert.equal(g.combat.pending!.player[1], 3 + 2);
+  g.phase = "battleResolve"; g = run(g, { t: "applyDamage" });
+  assert.equal(g.players[1].life, 15);
+});
+test("sincronização: split/join e estado antigo sem campos novos", () => {
+  const g = fresh();
+  const { init, dyn } = splitGame(g);
+  assert.deepEqual(joinGame(init, dyn), g);
+  const old = { ...dyn } as Record<string, unknown>; delete old.phase; delete old.stack; delete old.combat;
+  const j = joinGame(init, old as never);
+  assert.equal(j.phase, "draw"); assert.deepEqual(j.stack, []);
+});

@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { renderToString } from "react-dom/server";
+import { Table } from "../client/src/Mesa";
+import CardView from "../client/src/CardView";
+import { applyAction, newGame, type Action, type Game } from "../client/src/game";
+import { CATEGORIES, type Card } from "../client/src/cards";
+
+const defs: Record<string, Card> = {
+  u: { id: "u", category: "unit", name: "Guerreiro de Nome Muito Muito Comprido Mesmo", serial: "1", effect: "Linha 1\nLinha 2", attack: 3, health: 4, attackArrows: ["N", "E"], placeArrows: ["S"], range: "ranged", subtypes: ["Humano"] },
+  r: { id: "r", category: "relic", name: "Espada", serial: "2", effect: "x" },
+  f: { id: "f", category: "field", name: "Floresta", serial: "3", effect: "x", arrows: { up: true, down: true } },
+  p: { id: "p", category: "protagonist", name: "Heroi", serial: "4", effect: "x", attack: 1, health: 5, attackArrows: [], placeArrows: [] },
+  a: { id: "a", category: "ability", name: "Raio", serial: "5", effect: "x" },
+} as Record<string, Card>;
+const noop = () => {};
+const run = (g: Game, a: Action) => { const r = applyAction(g, a); assert.equal(r.error, undefined); return r.g; };
+const render = (g: Game, seat?: 0 | 1) => renderToString(<Table game={g} setGame={noop} onExit={noop} fixedSeat={seat} names={["Ana", "Bia"]} notice="aviso" />);
+
+test("CardView renderiza todas as categorias e nome longo", () => {
+  for (const c of CATEGORIES) assert.match(renderToString(<CardView card={{ ...defs.u, category: c, name: "Um Nome Gigantesco Para Testar o Ajuste" }} />), /Um Nome Gigantesco/);
+  assert.match(renderToString(<CardView card={defs.f} />), /Campo/);
+});
+
+test("Mesa renderiza em todas as fases, nas duas visões, com pilha, combate e danos", () => {
+  let g = newGame([{ u: 8, r: 8, f: 8, p: 1, a: 8 }, { u: 8, r: 8, f: 8, p: 1, a: 8 }], defs);
+  g.free = true;
+  const take = (seat: 0 | 1, id: string) => { const p = g.players[seat]; const uid = p.deck.find((x) => g.inst[x] === id) ?? p.hand.find((x) => g.inst[x] === id)!; p.deck = p.deck.filter((x) => x !== uid); if (!p.hand.includes(uid)) p.hand.push(uid); return uid; };
+  const a = take(0, "u"), b = take(1, "u"), rel = take(0, "r"), fld = take(1, "f");
+  g = run(g, { t: "place", uid: a, col: 2, row: 1, facing: "N", how: "normal" });
+  g = run(g, { t: "place", uid: b, col: 2, row: 0, facing: "S", how: "normal" });
+  g = run(g, { t: "attach", relic: rel, unit: a });
+  g = run(g, { t: "field", uid: fld, flipped: true });
+  g.free = false;
+  g = run(g, { t: "declare", seat: 0, kind: "effect", text: "Efeito de teste" });
+  for (const phase of ["draw", "standby", "main1A", "main1B", "battleStart", "battleDamage", "battleResolve", "main2A", "main2B", "end"] as const) {
+    g.phase = phase;
+    for (const seat of [undefined, 0, 1] as const) {
+      const html = render(g, seat);
+      assert.match(html, /Pilha/); assert.match(html, /Efeito de teste/); assert.match(html, /aviso/);
+      if (phase.startsWith("battle")) assert.match(html, /Combate/);
+    }
+  }
+  g.phase = "battleDamage"; g.stack = []; g = run(g, { t: "calcDamage" });
+  assert.match(render(g, 0), /Danos calculados/);
+  g.units[0].hp = 0;
+  assert.match(render(g, 1), /Destruir Unidades com 0 de saúde/);
+  g.players[1].life = 0; g.exhausted = [0];
+  assert.match(render(g, 0), /condição de derrota/);
+});
