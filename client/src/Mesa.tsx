@@ -1,0 +1,432 @@
+import { Fragment, useMemo, useState } from "react";
+import CardView, { Compass } from "./CardView";
+import CardModal from "./CardModal";
+import { useCatalog } from "./useCatalog";
+import { deckTotal, loadDecks } from "./deckStore";
+import { CAT, DIR_ANGLE, isUnitLike, matchCard, type Card, type Dir } from "./cards";
+import { COLS, ROWS, DEST_LABEL, DIR_LIST, PHASES, PHASE_LABEL, applyAction, computeAttacks, defOf, locate, newGame, opposite, other, priorityOf, unitAt, type Action, type Dest, type StackKind, type Game, type Seat, type Unit } from "./game";
+
+const ARROW: Record<Dir, string> = { N: "↑", NE: "↗", E: "→", SE: "↘", S: "↓", SW: "↙", W: "←", NW: "↖" };
+const WHERE = { hand: "na mão", deck: "no deck", grave: "no cemitério", exile: "no exílio", field: "no espaço de Campo", unit: "no tabuleiro", relic: "vinculada a uma Unidade" } as const;
+const DESTS: Dest[] = ["hand", "grave", "exile", "deckTop", "deckBottom"];
+type Act = (a: Action) => boolean;
+type Mode = { t: "place"; uid: string; how: "normal" | "effect" } | { t: "move"; uid: string } | { t: "attach"; uid: string } | null;
+
+function Facing({ value, onPick, flip }: { value: Dir; onPick: (d: Dir) => void; flip: boolean }) {
+  const grid: (Dir | null)[] = ["NW", "N", "NE", "W", null, "E", "SW", "S", "SE"];
+  const abs = (d: Dir) => (flip ? opposite(d) : d); // a visão do Jogador 2 é girada 180°
+  return (
+    <div className="dgrid">
+      {grid.map((d, i) => d ? (
+        <button type="button" key={d} className={value === abs(d) ? "on blue" : ""} aria-pressed={value === abs(d)} aria-label={d} onClick={() => onPick(abs(d))}>{ARROW[d]}</button>
+      ) : <span key={i} />)}
+    </div>
+  );
+}
+
+function Step({ label, value, onChange }: { label: string; value: number; onChange: (d: number) => void }) {
+  return (
+    <div className="step"><span>{label}</span>
+      <button className="qb" aria-label={`Diminuir ${label}`} onClick={() => onChange(-1)}>−</button>
+      <b>{value}</b>
+      <button className="qb" aria-label={`Aumentar ${label}`} onClick={() => onChange(1)}>+</button>
+    </div>
+  );
+}
+
+function MoveTo({ uid, exclude, act, after }: { uid: string; exclude?: Dest; act: Act; after?: () => void }) {
+  return (
+    <div className="moveto"><p className="hint">Mover para:</p>
+      <div className="row">
+        {DESTS.filter((d) => d !== exclude).map((d) => (
+          <button key={d} className="who" onClick={() => { if (act({ t: "move", uid, to: d })) after?.(); }}>{DEST_LABEL[d]}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ZoneModal({ game, seat, z, act, onClose, onZoom }: { game: Game; seat: Seat; z: "deck" | "grave" | "exile"; act: Act; onClose: () => void; onZoom: (c: Card) => void }) {
+  const [q, setQ] = useState("");
+  const uids = game.players[seat][z];
+  const items = uids.map((uid) => ({ uid, c: defOf(game, uid) })).filter((x) => x.c && matchCard(x.c, q));
+  if (z === "deck") items.sort((a, b) => a.c.name.localeCompare(b.c.name, "pt-BR"));
+  else items.reverse();
+  const title = z === "deck" ? "Deck" : z === "grave" ? "Cemitério" : "Exílio";
+  return (
+    <div className="overlay" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
+      <div className="zmodal" onClick={(e) => e.stopPropagation()}>
+        <div className="adm-top"><h2>{title} do Jogador {seat + 1} ({uids.length})</h2><button className="who" onClick={onClose}>Fechar</button></div>
+        {z === "deck" && <p className="hint">A ordem do deck não é mostrada. Lembre-se de embaralhar depois de buscar.</p>}
+        <div className="tools">
+          <input type="search" placeholder="Buscar por nome ou subtipo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />
+          {z === "deck" && <button className="who" onClick={() => act({ t: "shuffle", seat })}>Embaralhar</button>}
+        </div>
+        {items.length === 0 && <p className="hint">Nenhuma carta.</p>}
+        <div className="grid tiles">
+          {items.map(({ uid, c }) => (
+            <div key={uid} className="tile">
+              <CardView card={c} />
+              <div className="qty">
+                <button className="who" onClick={() => onZoom(c)}>Ampliar</button>
+                {DESTS.filter((d) => !(z === "grave" && d === "grave") && !(z === "exile" && d === "exile")).map((d) => (
+                  <button key={d} className="who" onClick={() => act({ t: "move", uid, to: d })}>{DEST_LABEL[d]}</button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Bar({ game, seat, mine, act, open, name }: { game: Game; seat: Seat; mine: boolean; act: Act; name?: string; open: (seat: Seat, z: "deck" | "grave" | "exile") => void }) {
+  const p = game.players[seat];
+  return (
+    <div className={`pbar s${seat}`}>
+      <strong>{name ?? `Jogador ${seat + 1}`}</strong>
+      <span className="life">
+        {[-5, -1].map((d) => <button key={d} className="qb" aria-label={`Vida ${d}`} onClick={() => act({ t: "life", seat, delta: d })}>{d}</button>)}
+        <b title="Vida">{p.life}</b>
+        {[1, 5].map((d) => <button key={d} className="qb" aria-label={`Vida +${d}`} onClick={() => act({ t: "life", seat, delta: d })}>+{d}</button>)}
+      </span>
+      <span>Mão: {p.hand.length}</span>
+      {mine ? (
+        <>
+          <button className="who" onClick={() => act({ t: "draw", seat })}>Comprar</button>
+          <button className="who" onClick={() => act({ t: "shuffle", seat })}>Embaralhar</button>
+          <button className="who" onClick={() => open(seat, "deck")}>Deck ({p.deck.length}): buscar</button>
+        </>
+      ) : <span>Deck: {p.deck.length}</span>}
+      <button className="who" onClick={() => open(seat, "grave")}>Cemitério ({p.grave.length})</button>
+      <button className="who" onClick={() => open(seat, "exile")}>Exílio ({p.exile.length})</button>
+    </div>
+  );
+}
+
+function UnitTile({ game, u, flip }: { game: Game; u: Unit; flip: boolean }) {
+  const d = defOf(game, u.uid);
+  const rot = DIR_ANGLE[u.facing] + (flip ? 180 : 0);
+  return (
+    <div className={`unit s${u.owner} ${u.enteredTurn === game.turn ? "sick" : ""} ${u.hp <= 0 ? "dead" : ""}`} title={`${d.name}${u.enteredTurn === game.turn ? " (entrou neste turno)" : ""}`}>
+      {d.imageUrl && <img src={d.imageUrl} alt={d.name} />}
+      <div className="ucmp" style={{ transform: `rotate(${rot}deg)` }}><Compass attack={d.attackArrows} place={d.placeArrows} size={60} /></div>
+      <span className="uface" style={{ transform: `rotate(${rot}deg)` }}>▲</span>
+      <span className="uatk">{u.atk}</span>
+      <span className="uhp">{u.hp}</span>
+      {u.relics.length > 0 && <span className="urel">◆{u.relics.length}</span>}
+    </div>
+  );
+}
+
+export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { game: Game; setGame: (g: Game) => void; onExit: () => void; fixedSeat?: Seat; names?: [string, string]; notice?: string | null }) {
+  const [view, setView] = useState<Seat>(fixedSeat ?? 0);
+  const [sel, setSel] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>(null);
+  const [pf, setPf] = useState<Dir>("N");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [zone, setZone] = useState<{ seat: Seat; z: "deck" | "grave" | "exile" } | null>(null);
+  const [zoom, setZoom] = useState<Card | null>(null);
+  const [fx, setFx] = useState("");
+  const [trig, setTrig] = useState(false);
+  const flip = view === 1;
+  const opp = other(view);
+  const label = (s: Seat) => names?.[s] || `Jogador ${s + 1}`;
+
+  const act: Act = (a) => {
+    const r = applyAction(game, a);
+    if (r.error) { setMsg(r.error); return false; }
+    setGame(r.g); setMsg(null);
+    return true;
+  };
+
+  const valid = useMemo(() => {
+    const s = new Set<string>();
+    if (!mode) return s;
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      let ok = false;
+      if (mode.t === "attach") ok = !!unitAt(game, c, r);
+      else {
+        const a: Action = mode.t === "place" ? { t: "place", uid: mode.uid, col: c, row: r, facing: pf, how: mode.how } : { t: "moveUnit", uid: mode.uid, col: c, row: r };
+        ok = !applyAction(game, a).error;
+      }
+      if (ok) s.add(`${c},${r}`);
+    }
+    return s;
+  }, [game, mode, pf]);
+
+  const decl = (kind: StackKind, text: string, seat: Seat, action?: Action, trigger?: boolean) => {
+    if (fixedSeat !== undefined && seat !== fixedSeat) { setMsg("Você só pode agir com as suas próprias cartas."); return false; }
+    return act({ t: "declare", seat, kind, text, action, trigger });
+  };
+
+  const clickCell = (c: number, r: number) => {
+    const u = unitAt(game, c, r);
+    if (mode?.t === "place" && !u) { if (decl("place", `Posicionar ${defOf(game, mode.uid).name}`, game.owner[mode.uid], { t: "place", uid: mode.uid, col: c, row: r, facing: pf, how: mode.how })) { setMode(null); setSel(null); } return; }
+    if (mode?.t === "move" && !u) { if (decl("moveUnit", `Mover ${defOf(game, mode.uid).name}`, game.owner[mode.uid], { t: "moveUnit", uid: mode.uid, col: c, row: r })) setMode(null); return; }
+    if (mode?.t === "attach" && u) { if (decl("attach", `Vincular ${defOf(game, mode.uid).name} a ${defOf(game, u.uid).name}`, game.owner[mode.uid], { t: "attach", relic: mode.uid, unit: u.uid })) { setMode(null); setSel(null); } return; }
+    setMode(null);
+    setSel(u ? u.uid : null);
+  };
+
+  const rows = flip ? [4, 3, 2, 1, 0] : [0, 1, 2, 3, 4];
+  const cols = flip ? [5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5];
+  const open = (seat: Seat, z: "deck" | "grave" | "exile") => setZone({ seat, z });
+
+  const fieldSlot = (seat: Seat) => {
+    const f = game.players[seat].field;
+    const c = f ? defOf(game, f.uid) : undefined;
+    return (
+      <div className="ext">
+        {f && c ? (
+          <button className={`fieldbtn ${sel === f.uid ? "sel" : ""}`} title={c.name} onClick={() => { setSel(f.uid); setMode(null); }}>
+            <div style={{ transform: f.flipped ? "rotate(180deg)" : undefined }}><CardView card={c} /></div>
+          </button>
+        ) : <span>Campo J{seat + 1}</span>}
+      </div>
+    );
+  };
+
+  const selLoc = sel ? locate(game, sel) : null;
+  const selDef = sel ? defOf(game, sel) : undefined;
+  const oppRevealed = game.players[opp].hand.filter((u) => game.revealed.includes(u));
+
+  const prio = priorityOf(game);
+  const nextLabel = game.phase === "end" ? "próximo turno" : PHASE_LABEL[PHASES[PHASES.indexOf(game.phase) + 1]];
+  const top = game.stack[game.stack.length - 1];
+  const mySeat: Seat = fixedSeat ?? prio;
+  const lost = ([0, 1] as Seat[]).filter((s) => game.players[s].life <= 0 || game.exhausted.includes(s));
+  const outcome = lost.length === 2 ? "Os dois jogadores estão em condição de derrota. Se foi ao mesmo tempo, a partida empata."
+    : lost.length === 1 ? `${label(lost[0])} está em condição de derrota (${game.players[lost[0]].life <= 0 ? "vida em 0" : "tentou comprar sem cartas"}).` : null;
+
+  const stackUI = (
+    <div className="panel">
+      <div className="stackhead"><b>Pilha</b><span className="hint">Prioridade: {label(prio)}{game.resolving ? " · resolvendo" : ""}</span></div>
+      {game.stack.length === 0
+        ? <p className="hint">Vazia: só quem tem a prioridade pode agir.</p>
+        : <ol className="stack">{[...game.stack].reverse().map((it, i) => <li key={it.id} className={i === 0 ? "top" : ""}><b>{label(it.owner)}</b>: {it.text}</li>)}</ol>}
+      {game.resolving ? (
+        <div className="row">
+          <button className="btn" onClick={() => act({ t: "resolveTop" })}>{top?.action ? "Resolver (aplica a ação)" : "Marcar como resolvida"}</button>
+          <span className="hint">Em efeitos de texto, aplique o resultado com as ferramentas da mesa antes de marcar.</span>
+        </div>
+      ) : (
+        <>
+          {game.stack.length > 0 && <button className="btn" disabled={fixedSeat !== undefined && fixedSeat !== prio} onClick={() => act({ t: "pass", seat: prio })}>Passar prioridade</button>}
+          <div className="row">
+            <input value={fx} onChange={(e) => setFx(e.target.value)} placeholder="Efeito ou Habilidade (texto livre)" aria-label="Texto do efeito" />
+            <button className="who" onClick={() => { if (fx.trim() && decl("effect", fx.trim(), mySeat, undefined, trig)) setFx(""); }}>Adicionar à pilha</button>
+          </div>
+          <label className="chk"><input type="checkbox" checked={trig} onChange={(e) => setTrig(e.target.checked)} /> Efeito desencadeado (não passa a prioridade; quem tem a prioridade ordena primeiro)</label>
+        </>
+      )}
+    </div>
+  );
+
+  const inBattle = game.phase === "battleStart" || game.phase === "battleDamage" || game.phase === "battleResolve";
+  const attacks = inBattle ? computeAttacks(game) : [];
+  const tLabel = (t: string) => t.startsWith("u:") ? `${defOf(game, t.slice(2)).name} (${label(game.owner[t.slice(2)])})` : `${label(Number(t.slice(2)) as Seat)} (direto)`;
+  const zeroHp = game.units.filter((u) => u.hp <= 0).length;
+  const pend = game.combat.pending;
+  const combatUI = (inBattle || zeroHp > 0) && (
+    <div className="panel">
+      <h3 className="hl3">Combate</h3>
+      {inBattle && (attacks.length === 0 ? <p className="hint">Nenhuma seta de ataque aponta para um alvo.</p> : (
+        <ul className="atks">
+          {attacks.map((at) => {
+            const cur = at.cands.includes(game.combat.choices[at.key]) ? game.combat.choices[at.key] : at.cands[0];
+            const u = game.units.find((x) => x.uid === at.uid)!;
+            return (
+              <li key={at.key}>
+                <b>{defOf(game, at.uid).name}</b> {ARROW[flip ? opposite(at.dir) : at.dir]} ({u.atk}) →{" "}
+                {at.cands.length > 1
+                  ? <select value={cur} onChange={(e) => act({ t: "choose", key: at.key, pick: e.target.value })}>{at.cands.map((c) => <option key={c} value={c}>{tLabel(c)}</option>)}</select>
+                  : tLabel(cur)}
+              </li>
+            );
+          })}
+        </ul>
+      ))}
+      {inBattle && <div className="row"><button className="btn" onClick={() => act({ t: "calcDamage" })}>Calcular danos</button><button className="btn" onClick={() => act({ t: "applyDamage" })}>Aplicar danos</button></div>}
+      {pend && <p className="hint">Danos calculados: {[...Object.entries(pend.unit).map(([id, n]) => `${defOf(game, id).name} −${n}`), ...pend.player.map((n, s) => (n ? `${label(s as Seat)} −${n}` : ""))].filter(Boolean).join(", ") || "nenhum"}.</p>}
+      {zeroHp > 0 && <button className="who" onClick={() => act({ t: "destroyZero" })}>Destruir Unidades com 0 de saúde ({zeroHp})</button>}
+    </div>
+  );
+
+  return (
+    <section className="mesa">
+      <div className="mesa-main">
+        {notice && <p className="warn">{notice}</p>}
+        <div className="phasebar" aria-label="Fases do turno">
+          {PHASES.map((p) => <span key={p} className={`ph ${p === game.phase ? "on" : ""}`}>{PHASE_LABEL[p]}</span>)}
+        </div>
+        {outcome && <p className="error banner" role="alert">{outcome}</p>}
+        <div className="turnbar">
+          <span>Turno <b>{game.turn}</b> · vez de {label(game.active)}</span>
+          <button className="btn" onClick={() => decl("phase", `Avançar: ${nextLabel}`, mySeat, { t: "advance" })}>Avançar fase</button>
+          {game.phase === "draw" && (fixedSeat === undefined || fixedSeat === game.active) && <button className="who" onClick={() => act({ t: "draw", seat: game.active })}>Comprar (etapa de compra)</button>}
+          {game.free && <button className="who" onClick={() => act({ t: "nextTurn" })}>Próximo turno</button>}
+          <label className="chk"><input type="checkbox" checked={game.free} onChange={(e) => act({ t: "free", on: e.target.checked })} /> Modo livre (ignora limites de movimento)</label>
+          {fixedSeat === undefined && <button className="who" onClick={() => { setView(opp); setSel(null); setMode(null); }}>Ver como Jogador {opp + 1}</button>}
+          <button className="who" onClick={() => { if (window.confirm(fixedSeat === undefined ? "Sair da mesa? A partida de teste será perdida." : "Sair da sala? Você não poderá voltar a esta partida.")) onExit(); }}>Sair</button>
+        </div>
+        {stackUI}
+        <Bar game={game} seat={opp} mine={false} act={act} open={open} name={label(opp)} />
+        <div className="board-wrap">
+          <div className="board">
+            {rows.map((r) => (
+              <Fragment key={r}>
+                {r === 2 ? fieldSlot(view) : <div />}
+                {cols.map((c) => {
+                  const u = unitAt(game, c, r);
+                  const k = `${c},${r}`;
+                  const zn = r <= 1 ? "z1" : r >= 3 ? "z0" : "zn";
+                  return (
+                    <button key={k} className={`cell ${zn} ${valid.has(k) ? "hl" : ""} ${u && sel === u.uid ? "sel" : ""}`} onClick={() => clickCell(c, r)} aria-label={u ? defOf(game, u.uid).name : `Casa ${c + 1},${r + 1}`}>
+                      {u && <UnitTile game={game} u={u} flip={flip} />}
+                    </button>
+                  );
+                })}
+                {r === 2 ? fieldSlot(opp) : <div />}
+              </Fragment>
+            ))}
+          </div>
+        </div>
+        <Bar game={game} seat={view} mine act={act} open={open} name={label(view)} />
+        <h3 className="hl3">Mão de {label(view)}</h3>
+        <div className="hand">
+          {game.players[view].hand.length === 0 && <p className="hint">Mão vazia.</p>}
+          {game.players[view].hand.map((uid) => (
+            <button key={uid} className={`handcard ${sel === uid ? "sel" : ""}`} onClick={() => { setSel(uid); setMode(null); setPf(view === 0 ? "N" : "S"); }}>
+              <CardView card={defOf(game, uid)} />
+              {game.revealed.includes(uid) && <span className="rev">revelada</span>}
+            </button>
+          ))}
+        </div>
+        <p className="hint">Mão de {label(opp)}: {game.players[opp].hand.length} carta(s) ocultas{oppRevealed.length ? `, ${oppRevealed.length} revelada(s):` : "."}</p>
+        {oppRevealed.length > 0 && <div className="hand">{oppRevealed.map((uid) => <div key={uid} className="handcard"><CardView card={defOf(game, uid)} /></div>)}</div>}
+      </div>
+
+      <aside className="side">
+        {msg && <p className="error" role="alert">{msg}</p>}
+        {mode && (
+          <p className="modehint">
+            {mode.t === "attach" ? "Escolha a Unidade que receberá a Relíquia." : mode.t === "move" ? "Escolha uma casa destacada para mover." : "Escolha uma casa destacada para posicionar."}{" "}
+            <button className="who" onClick={() => setMode(null)}>Cancelar</button>
+          </p>
+        )}
+        {sel && selLoc && selDef ? (
+          <div className="selbox">
+            <div className="selcard"><CardView card={selDef} /></div>
+            <p className="hint">{CAT[selDef.category].label}, {WHERE[selLoc.z]}</p>
+            {selDef.effect && <p className="fxfull">{selDef.effect}</p>}
+
+            {selLoc.z === "unit" && (() => {
+              const u = selLoc.unit;
+              return (
+                <>
+                  <Step label="Ataque" value={u.atk} onChange={(delta) => act({ t: "stat", uid: u.uid, stat: "atk", delta })} />
+                  <Step label="Saúde" value={u.hp} onChange={(delta) => act({ t: "stat", uid: u.uid, stat: "hp", delta })} />
+                  <p className="hint">Impressos na carta: {selDef.attack ?? 0} / {selDef.health ?? 0}</p>
+                  <p className="hint">Orientação{!game.free && u.rotatedTurn === game.turn ? " (já rotacionou neste turno)" : ""}:</p>
+                  <Facing value={u.facing} flip={flip} onPick={(f) => decl("rotate", `Rotacionar ${selDef.name}`, u.owner, { t: "rotate", uid: u.uid, facing: f })} />
+                  <button className="btn" onClick={() => setMode({ t: "move", uid: u.uid })}>Mover</button>
+                  {u.enteredTurn === game.turn && <p className="hint">Entrou neste turno: não pode se mover.</p>}
+                  {u.relics.length > 0 && (
+                    <>
+                      <p className="hint">Relíquias vinculadas:</p>
+                      <ul className="rl">
+                        {u.relics.map((rid) => (
+                          <li key={rid}>{defOf(game, rid).name} <button className="who" onClick={() => act({ t: "detach", relic: rid })}>Desvincular</button></li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </>
+              );
+            })()}
+
+            {selLoc.z === "hand" && (
+              <>
+                {isUnitLike(selDef) && (
+                  <>
+                    <p className="hint">Orientação inicial:</p>
+                    <Facing value={pf} flip={flip} onPick={setPf} />
+                    <div className="row">
+                      <button className="btn" onClick={() => { setMode({ t: "place", uid: sel, how: "normal" }); setMsg(null); }}>Posicionar</button>
+                      <button className="who" onClick={() => { setMode({ t: "place", uid: sel, how: "effect" }); setMsg(null); }}>Posicionar por efeito</button>
+                    </div>
+                  </>
+                )}
+                {selDef.category === "field" && (
+                  <div className="row">
+                    <button className="btn" onClick={() => decl("field", `Colocar ${selDef.name} como Campo`, game.owner[sel], { t: "field", uid: sel, flipped: false }) && setSel(null)}>Colocar no Campo</button>
+                    <button className="who" onClick={() => decl("field", `Colocar ${selDef.name} como Campo (girado)`, game.owner[sel], { t: "field", uid: sel, flipped: true }) && setSel(null)}>Colocar girado (180°)</button>
+                  </div>
+                )}
+                {selDef.category === "relic" && <button className="btn" onClick={() => { setMode({ t: "attach", uid: sel }); setMsg(null); }}>Vincular a uma Unidade</button>}
+                {selDef.category === "ability" && <button className="btn" onClick={() => decl("ability", `Ativar Habilidade: ${selDef.name}`, game.owner[sel]) && setSel(null)}>Ativar Habilidade (vai para a pilha)</button>}
+              </>
+            )}
+
+            {(selLoc.z === "unit" || selLoc.z === "field" || selLoc.z === "hand") && (
+              <MoveTo uid={sel} exclude={selLoc.z === "hand" ? "hand" : undefined} act={act} after={() => setSel(null)} />
+            )}
+          </div>
+        ) : <p className="hint">Clique em uma carta da mão ou do tabuleiro para ver as ações.</p>}
+        {combatUI}
+        <h3 className="hl3">Registro</h3>
+        <ol className="log">{game.log.slice(0, 14).map((l, i) => <li key={i}>{l}</li>)}</ol>
+      </aside>
+
+      {zone && <ZoneModal game={game} seat={zone.seat} z={zone.z} act={act} onClose={() => setZone(null)} onZoom={setZoom} />}
+      {zoom && <CardModal card={zoom} onClose={() => setZoom(null)} />}
+    </section>
+  );
+}
+
+function Setup({ onStart }: { onStart: (g: Game) => void }) {
+  const { catalog, error } = useCatalog();
+  const cards = useMemo(() => catalog?.cards ?? [], [catalog]);
+  const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
+  const options = useMemo(() => {
+    const test: Record<string, number> = {};
+    for (const c of cards) test[c.id] = c.category === "protagonist" ? 1 : 4;
+    const list = [{ key: "teste", label: `Teste: biblioteca inteira (${deckTotal(test)} cartas)`, cards: test }];
+    for (const d of loadDecks()) if (Object.keys(d.cards).every((id) => byId.has(id))) list.push({ key: d.id, label: `${d.name} (${deckTotal(d.cards)} cartas)`, cards: d.cards });
+    return list;
+  }, [cards, byId]);
+  const [k0, setK0] = useState("teste");
+  const [k1, setK1] = useState("teste");
+
+  const start = () => {
+    const a = options.find((o) => o.key === k0) ?? options[0];
+    const b = options.find((o) => o.key === k1) ?? options[0];
+    const defs: Record<string, Card> = {};
+    for (const id of [...Object.keys(a.cards), ...Object.keys(b.cards)]) defs[id] = structuredClone(byId.get(id)!);
+    onStart(newGame([a.cards, b.cards], defs));
+  };
+  return (
+    <section className="stub">
+      <h1>Mesa de testes</h1>
+      <p className="lead">Controle os dois jogadores neste navegador. O multiplayer chega na Etapa 6.</p>
+      {error && <p className="error">{error}</p>}
+      {!catalog && !error && <p className="hint">Carregando a biblioteca…</p>}
+      <div className="form">
+        {([["Deck do Jogador 1", k0, setK0], ["Deck do Jogador 2", k1, setK1]] as const).map(([label, val, set]) => (
+          <label key={label}>{label}
+            <select value={val} onChange={(e) => set(e.target.value)}>{options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select>
+          </label>
+        ))}
+        <p className="hint">Só aparecem decks cujas cartas ainda existem na biblioteca. Os dados das cartas ficam congelados durante a partida.</p>
+        <button className="btn" disabled={cards.length === 0} onClick={start}>Iniciar mesa</button>
+      </div>
+    </section>
+  );
+}
+
+export default function Mesa() {
+  const [game, setGame] = useState<Game | null>(null);
+  return game ? <Table game={game} setGame={setGame} onExit={() => setGame(null)} /> : <Setup onStart={setGame} />;
+}
