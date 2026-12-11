@@ -1,1 +1,53 @@
-# Reliquia
+# Relíquia
+
+Mesa virtual para o card game Relíquia. Um único serviço Node (Render) serve o site e, nas próximas etapas, o multiplayer.
+
+## Rodar localmente
+    npm install
+    npm run dev        # site em modo desenvolvimento
+    npm run build && npm start   # versão de produção em http://localhost:3000
+
+## Deploy (Render)
+Conecte este repositório ao Render como Blueprint (usa o `render.yaml`). Plano gratuito.
+
+## Decisões registradas
+- Dois repositórios: `reliquia` (este) e `reliquia-cards` (biblioteca oficial).
+- Salas ficam em memória; os jogadores guardarão uma cópia do estado para restaurar a sala após reinício do servidor (Etapa 6).
+- Privacidade de mão/deck feita no cliente (broadcast), conforme combinado.
+- Dúvidas de regra (quem começa, mulligan, alcance à distância, zona imaginária, limite de Relíquias, orientação do jogador 2) serão levantadas na etapa em que forem necessárias, sem inventar regras.
+
+## Etapas
+1. Arquitetura ✔  2. Estrutura visual ✔  3. Biblioteca ✔  4. Decks ✔  5. Mesa ✔ (mesa de testes em /mesa)  6. Multiplayer ✔  7. Turnos ✔  8. Testes
+
+## Etapa 3: variáveis de ambiente
+Veja `.env.example`. No Render: Environment > adicione as mesmas variáveis.
+Local: copie `.env.example` para `.env`, rode `npm run dev:server` (porta 3000) e, em outro terminal, `npm run dev`.
+Verificação de tipos opcional: `npm run typecheck`.
+
+## Etapa 5: decisões de regra (a revisar)
+- Visão: cada jogador vê a própria linha de trás embaixo (o Jogador 2 vê o tabuleiro girado 180°). Os Campos ficam nas extensões da linha central: o do jogador que está vendo, à esquerda.
+- Posicionamento por efeito: só nas casas apontadas pelas setas azuis das Unidades do próprio jogador (alcance de 1 casa, setas giradas pela orientação).
+- Quando uma Unidade sai do campo, as Relíquias vinculadas vão automaticamente para o cemitério do dono.
+- Atributos e vida não ficam abaixo de 0. Nada é destruído automaticamente.
+- "Modo livre" suspende os limites de movimento e posicionamento para efeitos que os contornem.
+- Protagonista: tratada como Unidade no tabuleiro; no deck, 1 carta por nome. "Sem limite de cópias" ignora o máximo de 4.
+
+## Etapa 7: decisões de regra (a revisar)
+- Prioridade inicial: o jogador do turno nas fases 1A e 2A (e nas etapas fora das Principais); o oponente nas fases 1B e 2B.
+- Ações da pilha: posicionar, mover, rotacionar, colocar Campo, vincular Relíquia, Habilidades e efeitos. Mover cartas entre zonas, vida, atributos e compra são ferramentas livres.
+- Habilidade ativada não muda de zona sozinha: mova a carta manualmente após resolver.
+- Ataque à distância atravessa casas ocupadas (alcance 2). Unidade sem especialidade definida ataca como corpo a corpo.
+- Danos são calculados na Etapa de dano e concretizados na Concretização do dano; a destruição de Unidades com 0 de saúde é um botão manual.
+- Derrota por vida 0 ou esgotamento aparece como aviso; a partida não é encerrada sozinha.
+
+## Etapa 8: testes e publicação
+- `npm test` roda 25 testes automáticos: regras de deck, posicionamento, movimento, rotação, pilha, fases, combate, Relíquias, Campos, renderização da mesa, painel admin (com GitHub simulado) e salas multiplayer (criar, entrar, conflito, reconexão, restauração).
+- `npm run typecheck` confere os tipos.
+- Prioridade: o jogador do turno nas fases A e fora das Principais; o oponente nas fases B. Como os turnos alternam, a prioridade alterna a cada turno.
+- Avançar de fase abre uma pilha; a fase só muda quando ela resolve.
+
+### Publicar no Render
+1. Suba o projeto `reliquia` para um repositório no GitHub (o `.env` não vai: está no `.gitignore`).
+2. Em render.com: New > Blueprint, escolha o repositório (usa o `render.yaml`, plano gratuito).
+3. Em Environment, cadastre: ADMIN_PASSWORD, SESSION_SECRET, GITHUB_TOKEN, GITHUB_OWNER, GITHUB_REPO, GITHUB_BRANCH.
+4. Depois do deploy, abra o endereço `https://SEU-SERVICO.onrender.com`, entre em /admin e confira a biblioteca.
