@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import CardView from "./CardView";
-import { CAT, CATEGORIES, cachedCatalog, fetchCatalog, matchCard, type Catalog, type Category } from "./cards";
+import SortSelect from "./SortSelect";
+import { CAT, CATEGORIES, cachedCatalog, fetchCatalog, matchCard, sortCards, type SortMode, type Catalog, type Category } from "./cards";
 
 export default function Library() {
   const [cat, setCat] = useState<Catalog | null>(cachedCatalog());
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Category | "all">("all");
+  const [sort, setSort] = useState<SortMode>("serial-asc");
   const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
@@ -18,9 +20,9 @@ export default function Library() {
     return () => window.removeEventListener("keydown", k);
   }, []);
 
-  const cards = (cat?.cards ?? []).filter(
+  const cards = sortCards((cat?.cards ?? []).filter(
     (c) => (filter === "all" || c.category === filter) && matchCard(c, q)
-  );
+  ), sort);
   const sel = cat?.cards.find((c) => c.id === open);
 
   return (
@@ -32,6 +34,7 @@ export default function Library() {
           <option value="all">Todas as categorias</option>
           {CATEGORIES.map((c) => <option key={c} value={c}>{CAT[c].label}</option>)}
         </select>
+        <SortSelect value={sort} onChange={setSort} label="Ordenar cartas" />
       </div>
       {error && <p className="error">{error}{cat ? " Mostrando a última versão salva." : ""}</p>}
       {cat?.configured === false && <p className="hint">A biblioteca ainda não está conectada ao GitHub (variáveis do servidor ausentes).</p>}

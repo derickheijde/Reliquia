@@ -5,6 +5,7 @@ import Decks from "./Decks";
 import Mesa from "./Mesa";
 import Salas from "./Salas";
 import DeckBuilder from "./DeckBuilder";
+import DeckImport from "./DeckImport";
 import Admin from "./Admin";
 import { loadName, saveName, validateName } from "./player";
 
@@ -125,6 +126,7 @@ export default function App() {
             <Route path="/" element={<Home name={name} onName={save} />} />
             <Route path="/biblioteca" element={<Library />} />
             <Route path="/decks" element={<Decks />} />
+            <Route path="/decks/importar" element={<DeckImport />} />
             <Route path="/decks/:id" element={<DeckBuilder />} />
             <Route path="/salas" element={<Salas name={name} />} />
             <Route path="/mesa" element={<Mesa />} />

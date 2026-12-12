@@ -82,7 +82,7 @@ function ZoneModal({ game, seat, z, act, onClose, onZoom }: { game: Game; seat: 
   );
 }
 
-function Bar({ game, seat, mine, act, open, name }: { game: Game; seat: Seat; mine: boolean; act: Act; name?: string; open: (seat: Seat, z: "deck" | "grave" | "exile") => void }) {
+function Bar({ game, seat, mine, act, open, name, tools }: { game: Game; seat: Seat; mine: boolean; act: Act; name?: string; tools?: { peek: () => void; revealTop: () => void; revealHand: () => void }; open: (seat: Seat, z: "deck" | "grave" | "exile") => void }) {
   const p = game.players[seat];
   return (
     <div className={`pbar s${seat}`}>
@@ -98,6 +98,9 @@ function Bar({ game, seat, mine, act, open, name }: { game: Game; seat: Seat; mi
           <button className="who" onClick={() => act({ t: "draw", seat })}>Comprar</button>
           <button className="who" onClick={() => act({ t: "shuffle", seat })}>Embaralhar</button>
           <button className="who" onClick={() => open(seat, "deck")}>Deck ({p.deck.length}): buscar</button>
+          <button className="who" onClick={tools?.peek}>Olhar topo</button>
+          <button className="who" onClick={tools?.revealTop}>Revelar topo</button>
+          <button className="who" onClick={tools?.revealHand}>Revelar mão</button>
         </>
       ) : <span>Deck: {p.deck.length}</span>}
       <button className="who" onClick={() => open(seat, "grave")}>Cemitério ({p.grave.length})</button>
@@ -142,6 +145,8 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
   const [fx, setFx] = useState("");
   const [trig, setTrig] = useState(false);
   const [mkName, setMkName] = useState("");
+  const [peek, setPeek] = useState<string | null>(null);
+  const [seenReveal, setSeenReveal] = useState(0);
   const flip = view === 1;
   const opp = other(view);
   const label = (s: Seat) => names?.[s] || `Jogador ${s + 1}`;
@@ -205,6 +210,16 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
   const oppRevealed = game.players[opp].hand.filter((u) => game.revealed.includes(u));
 
   const prio = priorityOf(game);
+  const rv = game.reveal;
+  const tools = {
+    peek: () => {
+      const top = game.players[view].deck[0];
+      if (!top) { setMsg("O deck está vazio."); return; }
+      if (act({ t: "peekTop", seat: view })) setPeek(top);
+    },
+    revealTop: () => { act({ t: "revealTop", seat: view }); },
+    revealHand: () => { act({ t: "revealHand", seat: view }); },
+  };
   const nextLabel = game.phase === "end" ? "próximo turno" : PHASE_LABEL[PHASES[PHASES.indexOf(game.phase) + 1]];
   const top = game.stack[game.stack.length - 1];
   const mySeat: Seat = fixedSeat ?? prio;
@@ -279,6 +294,7 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
           <button className="btn" onClick={() => decl("phase", `Avançar: ${nextLabel}`, mySeat, { t: "advance" })}>Avançar fase</button>
           {game.phase === "draw" && (fixedSeat === undefined || fixedSeat === game.active) && <button className="who" onClick={() => act({ t: "draw", seat: game.active })}>Comprar (etapa de compra)</button>}
           {game.free && <button className="who" onClick={() => act({ t: "nextTurn" })}>Próximo turno</button>}
+          {rv && rv.id === seenReveal && <button className="who" onClick={() => setSeenReveal(0)}>Última revelação</button>}
           <label className="chk"><input type="checkbox" checked={game.free} onChange={(e) => act({ t: "free", on: e.target.checked })} /> Modo livre (ignora limites de movimento)</label>
           {fixedSeat === undefined && <button className="who" onClick={() => { setView(opp); setSel(null); setMode(null); }}>Ver como Jogador {opp + 1}</button>}
           <button className="who" onClick={() => { if (window.confirm(fixedSeat === undefined ? "Sair da mesa? A partida de teste será perdida." : "Sair da sala? Você não poderá voltar a esta partida.")) onExit(); }}>Sair</button>
@@ -305,7 +321,7 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
             ))}
           </div>
         </div>
-        <Bar game={game} seat={view} mine act={act} open={open} name={label(view)} />
+        <Bar game={game} seat={view} mine act={act} open={open} name={label(view)} tools={tools} />
         <h3 className="hl3">Mão de {label(view)}</h3>
         <div className="hand">
           {game.players[view].hand.length === 0 && <p className="hint">Mão vazia.</p>}
@@ -406,6 +422,7 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
                 )}
                 {selDef.category === "relic" && <button className="btn" onClick={() => { setMode({ t: "attach", uid: sel }); setMsg(null); }}>Vincular a uma Unidade</button>}
                 {selDef.category === "ability" && <button className="btn" onClick={() => decl("ability", `Ativar Habilidade: ${selDef.name}`, game.owner[sel]) && setSel(null)}>Ativar Habilidade (vai para a pilha)</button>}
+                <button className="who" onClick={() => act({ t: "revealCard", uid: sel })}>Revelar esta carta aos dois jogadores</button>
               </>
             )}
 
@@ -419,6 +436,26 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
         <ol className="log">{game.log.slice(0, 14).map((l, i) => <li key={i}>{l}</li>)}</ol>
       </aside>
 
+      {peek && (
+        <div className="overlay" onClick={() => setPeek(null)} role="dialog" aria-modal="true" aria-label="Carta do topo">
+          <div className="big" onClick={(e) => e.stopPropagation()}>
+            <p className="hint">Carta do topo do seu deck. Só você está vendo.</p>
+            <CardView card={defOf(game, peek)} />
+            <button className="btn" onClick={() => setPeek(null)}>Fechar</button>
+          </div>
+        </div>
+      )}
+      {rv && rv.id !== seenReveal && (
+        <div className="overlay" onClick={() => setSeenReveal(rv.id)} role="dialog" aria-modal="true" aria-label="Revelação">
+          <div className="zmodal" onClick={(e) => e.stopPropagation()}>
+            <div className="adm-top">
+              <h2>{label(rv.seat)} revelou {rv.what === "top" ? "a carta do topo do deck" : rv.what === "card" ? "uma carta da mão" : "a mão"}</h2>
+              <button className="btn" onClick={() => setSeenReveal(rv.id)}>Fechar</button>
+            </div>
+            <div className="grid tiles">{rv.uids.map((uid) => <div key={uid} className="tile"><CardView card={defOf(game, uid)} /></div>)}</div>
+          </div>
+        </div>
+      )}
       {zone && <ZoneModal game={game} seat={zone.seat} z={zone.z} act={act} onClose={() => setZone(null)} onZoom={setZoom} />}
       {zoom && <CardModal card={zoom} onClose={() => setZoom(null)} />}
     </section>

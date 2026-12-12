@@ -63,6 +63,7 @@ export interface Game {
   phase: Phase; priority: Seat; stack: StackItem[]; passes: number; resolving: boolean; nextId: number;
   exhausted: Seat[]; // jogadores que tentaram comprar sem cartas
   combat: Combat;
+  reveal?: { id: number; seat: Seat; what: "top" | "card" | "hand"; uids: string[] }; // última revelação, visível aos dois
 }
 export const priorityOf = (g: Game): Seat => (g.stack.length ? g.priority : initialPriority(g.phase, g.active));
 export type Loc = { z: "hand" | "deck" | "grave" | "exile" | "field"; seat: Seat } | { z: "unit" | "relic"; unit: Unit };
@@ -80,6 +81,10 @@ export type Action =
   | { t: "detach"; relic: string }
   | { t: "nextTurn" }
   | { t: "free"; on: boolean }
+  | { t: "peekTop"; seat: Seat }
+  | { t: "revealTop"; seat: Seat }
+  | { t: "revealCard"; uid: string }
+  | { t: "revealHand"; seat: Seat }
   | { t: "markerAdd"; uid: string; kind: MarkerKind; name?: string }
   | { t: "markerAdj"; uid: string; key: string; field: "n" | "atk" | "hp"; delta: number }
   | { t: "declare"; seat: Seat; kind: StackKind; text: string; action?: Action; trigger?: boolean }
@@ -422,6 +427,31 @@ export function applyAction(prev: Game, a: Action): Result {
       }
       g.units = g.units.filter((u) => u.hp > 0);
       log(`Destruídas: ${dead.map((u) => nm(u.uid)).join(", ")}.`);
+      return { g };
+    }
+    case "peekTop": // só registra no histórico que olhou; a carta não é mostrada ao oponente
+      if (!g.players[a.seat].deck.length) return fail("O deck está vazio.");
+      log(`${who(a.seat)} olhou a carta do topo do próprio deck.`);
+      return { g };
+    case "revealTop": {
+      const top = g.players[a.seat].deck[0];
+      if (!top) return fail("O deck está vazio.");
+      g.reveal = { id: g.nextId++, seat: a.seat, what: "top", uids: [top] };
+      log(`${who(a.seat)} revelou a carta do topo do deck: ${nm(top)}.`);
+      return { g };
+    }
+    case "revealCard": {
+      const loc = locate(g, a.uid);
+      if (!loc || loc.z !== "hand") return fail("A carta precisa estar na mão.");
+      g.reveal = { id: g.nextId++, seat: loc.seat, what: "card", uids: [a.uid] };
+      log(`${who(loc.seat)} revelou uma carta da mão: ${nm(a.uid)}.`);
+      return { g };
+    }
+    case "revealHand": {
+      const hand = g.players[a.seat].hand;
+      if (!hand.length) return fail("A mão está vazia.");
+      g.reveal = { id: g.nextId++, seat: a.seat, what: "hand", uids: [...hand] };
+      log(`${who(a.seat)} revelou a mão (${hand.length} carta${hand.length > 1 ? "s" : ""}).`);
       return { g };
     }
     case "markerAdd": {

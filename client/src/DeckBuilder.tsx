@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import CardView from "./CardView";
 import CardModal from "./CardModal";
+import SortSelect from "./SortSelect";
 import { useCatalog } from "./useCatalog";
-import { CAT, CATEGORIES, matchCard, type Card, type Category } from "./cards";
+import { CAT, CATEGORIES, matchCard, sortCards, type Card, type SortMode, type Category } from "./cards";
 import { DECK_SIZE, deckTotal, maxCopies, loadDecks, newId, saveDecks, validateDeck, type Deck } from "./deckStore";
 
 export default function DeckBuilder() {
@@ -18,6 +19,9 @@ export default function DeckBuilder() {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Category | "all">("all");
   const [open, setOpen] = useState<Card | null>(null);
+  const [libSort, setLibSort] = useState<SortMode>("serial-asc");
+  const [deckSort, setDeckSort] = useState<SortMode>("type");
+  const [deckView, setDeckView] = useState<"img" | "list">("img");
   const [saveErr, setSaveErr] = useState<string | null>(null);
 
   const initial = useMemo(() => JSON.stringify([existing?.name ?? "", existing?.cards ?? {}]), [existing]);
@@ -52,14 +56,11 @@ export default function DeckBuilder() {
       return next;
     });
 
-  const order = (cid: string) => {
-    const c = byId.get(cid);
-    return c ? `${CATEGORIES.indexOf(c.category)}${c.name.toLowerCase()}` : `9${cid}`;
-  };
-  const deckIds = Object.keys(cards).sort((a, b) => order(a).localeCompare(order(b), "pt-BR"));
+  const knownIds = sortCards(Object.keys(cards).map((id) => byId.get(id)).filter((c): c is Card => !!c), deckSort).map((c) => c.id);
+  const deckIds = [...knownIds, ...Object.keys(cards).filter((id) => !byId.has(id))];
   const perCat = CATEGORIES.map((c) => ({ c, n: deckIds.reduce((s, cid) => s + (byId.get(cid)?.category === c ? cards[cid] : 0), 0) })).filter((x) => x.n > 0);
 
-  const shown = all.filter((c) => (filter === "all" || c.category === filter) && matchCard(c, q));
+  const shown = sortCards(all.filter((c) => (filter === "all" || c.category === filter) && matchCard(c, q)), libSort);
 
   const save = () => {
     if (errors.length) return;
@@ -105,6 +106,7 @@ export default function DeckBuilder() {
               <option value="all">Todas as categorias</option>
               {CATEGORIES.map((c) => <option key={c} value={c}>{CAT[c].label}</option>)}
             </select>
+            <SortSelect value={libSort} onChange={setLibSort} label="Ordenar a biblioteca" />
           </div>
           {catalog && shown.length === 0 && <p className="hint">Nenhuma carta encontrada.</p>}
           <div className="grid tiles">
@@ -128,27 +130,51 @@ export default function DeckBuilder() {
         <aside className="dlist" aria-label="Cartas do deck">
           <h2>Cartas do deck</h2>
           {perCat.length > 0 && <p className="hint">{perCat.map((x) => `${CAT[x.c].label}: ${x.n}`).join(" | ")}</p>}
+          <div className="row">
+            <SortSelect value={deckSort} onChange={setDeckSort} label="Ordenar o deck" />
+            <button className="who" onClick={() => setDeckView(deckView === "img" ? "list" : "img")}>{deckView === "img" ? "Ver lista" : "Ver imagens"}</button>
+          </div>
           {deckIds.length === 0 && <p className="hint">Adicione cartas da biblioteca com o botão +.</p>}
-          <ul>
-            {deckIds.map((cid) => {
-              const c = byId.get(cid);
-              const n = cards[cid];
-              return (
-                <li key={cid} className={ready && !c ? "gone" : ""}>
-                  <span className="dn">
-                    {c ? c.name : ready ? "Carta indisponível" : cid}
-                    {ready && !c && <em> ({cid})</em>}
-                    {c && <em> {CAT[c.category].label}</em>}
-                  </span>
-                  <span className="qty">
-                    <button className="qb" aria-label="Remover uma cópia" onClick={() => setQty(cid, n - 1)}>−</button>
-                    <span>{n}</span>
-                    <button className="qb" aria-label="Adicionar uma cópia" disabled={!c || n >= capFor(c, cards)} onClick={() => setQty(cid, n + 1)}>+</button>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          {deckView === "img" ? (
+            <div className="dgridimg">
+              {deckIds.map((cid) => {
+                const c = byId.get(cid);
+                const n = cards[cid];
+                return (
+                  <div key={cid} className={`dtile ${ready && !c ? "gone" : ""}`}>
+                    {c ? <button className="cardbtn" onClick={() => setOpen(c)} aria-label={`Ampliar ${c.name}`}><CardView card={c} /></button>
+                       : <div className="ghost">{ready ? "Carta indisponível" : cid}<em>{cid}</em></div>}
+                    <span className="dq">×{n}</span>
+                    <span className="qty">
+                      <button className="qb" aria-label="Remover uma cópia" onClick={() => setQty(cid, n - 1)}>−</button>
+                      <button className="qb" aria-label="Adicionar uma cópia" disabled={!c || n >= capFor(c, cards)} onClick={() => setQty(cid, n + 1)}>+</button>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <ul>
+              {deckIds.map((cid) => {
+                const c = byId.get(cid);
+                const n = cards[cid];
+                return (
+                  <li key={cid} className={ready && !c ? "gone" : ""}>
+                    <span className="dn">
+                      {c ? c.name : ready ? "Carta indisponível" : cid}
+                      {ready && !c && <em> ({cid})</em>}
+                      {c && <em> {CAT[c.category].label}</em>}
+                    </span>
+                    <span className="qty">
+                      <button className="qb" aria-label="Remover uma cópia" onClick={() => setQty(cid, n - 1)}>−</button>
+                      <span>{n}</span>
+                      <button className="qb" aria-label="Adicionar uma cópia" disabled={!c || n >= capFor(c, cards)} onClick={() => setQty(cid, n + 1)}>+</button>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </aside>
       </div>
       {open && <CardModal card={open} onClose={() => setOpen(null)} />}

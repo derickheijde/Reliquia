@@ -23,8 +23,8 @@ export interface Card {
 export const DIR_ANGLE: Record<Dir, number> = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
 
 export const CAT: Record<Category, { label: string; color: string; ink: string }> = {
-  unit: { label: "Unidade", color: "#b8322c", ink: "#fff4ee" },
   protagonist: { label: "Protagonista", color: "#a899d4", ink: "#1c1433" },
+  unit: { label: "Unidade", color: "#b8322c", ink: "#fff4ee" },
   ability: { label: "Habilidade", color: "#7cc6ee", ink: "#0f2433" },
   relic: { label: "Relíquia", color: "#d9a94e", ink: "#26190a" },
   field: { label: "Campo", color: "#4b505a", ink: "#f0f0f0" },
@@ -48,6 +48,29 @@ export const parseSubtypes = (text: string): string[] => [...new Set(text.split(
 /** Ordem numérica pelo número de série (000-02 antes de 000-10). */
 export const bySerial = (a: Card, b: Card) =>
   a.serial.localeCompare(b.serial, "pt-BR", { numeric: true }) || a.category.localeCompare(b.category) || a.id.localeCompare(b.id);
+
+export type SortMode = "serial-asc" | "serial-desc" | "name-asc" | "name-desc" | "type";
+export const SORT_LABEL: Record<SortMode, string> = {
+  "serial-asc": "Número de série (menor → maior)",
+  "serial-desc": "Número de série (maior → menor)",
+  "name-asc": "Nome (0-9, A-Z)",
+  "name-desc": "Nome (Z-A, 9-0)",
+  type: "Tipo (Protagonista → Campo)",
+};
+const coll = (a: string, b: string) => a.localeCompare(b, "pt-BR", { numeric: true, sensitivity: "base" });
+
+/** Ordena sem alterar a lista original. Números vêm antes das letras e 2 vem antes de 10. */
+export function sortCards<T extends Card>(list: T[], mode: SortMode): T[] {
+  const x = [...list];
+  const byName = (a: T, b: T) => coll(a.name, b.name) || bySerial(a, b);
+  switch (mode) {
+    case "serial-desc": return x.sort((a, b) => bySerial(b, a));
+    case "name-asc": return x.sort(byName);
+    case "name-desc": return x.sort((a, b) => byName(b, a));
+    case "type": return x.sort((a, b) => CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category) || bySerial(a, b));
+    default: return x.sort(bySerial);
+  }
+}
 
 const KEY = "reliquia:catalog";
 export interface Catalog { configured?: boolean; version: number; cards: Card[] }
