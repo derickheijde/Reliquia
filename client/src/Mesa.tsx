@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from "react";
 import CardView, { Compass } from "./CardView";
 import CardModal from "./CardModal";
+import { MarkerIcon, MARKER_META, PRESET, markerLabel } from "./markers";
 import { useCatalog } from "./useCatalog";
 import { deckTotal, loadDecks } from "./deckStore";
 import { CAT, DIR_ANGLE, isUnitLike, matchCard, type Card, type Dir } from "./cards";
@@ -116,6 +117,16 @@ function UnitTile({ game, u, flip }: { game: Game; u: Unit; flip: boolean }) {
       <span className="uatk">{u.atk}</span>
       <span className="uhp">{u.hp}</span>
       {u.relics.length > 0 && <span className="urel">◆{u.relics.length}</span>}
+      {(u.markers ?? []).length > 0 && (
+        <div className="umk">
+          {(u.markers ?? []).slice(0, 3).map((m) => (
+            <span key={m.key} className="umc" style={{ color: MARKER_META[m.kind].color }} title={markerLabel(m)}>
+              <MarkerIcon kind={m.kind} size={12} />{m.kind === "bonus" ? `+${m.atk}/+${m.hp}` : m.n}
+            </span>
+          ))}
+          {(u.markers ?? []).length > 3 && <span className="umc">+{(u.markers ?? []).length - 3}</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -130,6 +141,7 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
   const [zoom, setZoom] = useState<Card | null>(null);
   const [fx, setFx] = useState("");
   const [trig, setTrig] = useState(false);
+  const [mkName, setMkName] = useState("");
   const flip = view === 1;
   const opp = other(view);
   const label = (s: Seat) => names?.[s] || `Jogador ${s + 1}`;
@@ -333,6 +345,33 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
                   <Facing value={u.facing} flip={flip} onPick={(f) => decl("rotate", `Rotacionar ${selDef.name}`, u.owner, { t: "rotate", uid: u.uid, facing: f })} />
                   <button className="btn" onClick={() => setMode({ t: "move", uid: u.uid })}>Mover</button>
                   {u.enteredTurn === game.turn && <p className="hint">Entrou neste turno: não pode se mover.</p>}
+                  <div className="mkbox">
+                    <p className="hint">Marcadores:</p>
+                    {(u.markers ?? []).length === 0 && <p className="hint">Nenhum.</p>}
+                    {(u.markers ?? []).map((m) => (
+                      <div key={m.key} className="mkrow">
+                        <span className="mkname" style={{ color: MARKER_META[m.kind].color }}><MarkerIcon kind={m.kind} size={18} /> {markerLabel(m)}</span>
+                        {m.kind === "bonus" ? (
+                          <>
+                            <Step label="Ataque (+X)" value={m.atk} onChange={(d) => act({ t: "markerAdj", uid: u.uid, key: m.key, field: "atk", delta: d })} />
+                            <Step label="Saúde (+X)" value={m.hp} onChange={(d) => act({ t: "markerAdj", uid: u.uid, key: m.key, field: "hp", delta: d })} />
+                          </>
+                        ) : <Step label="Quantidade" value={m.n} onChange={(d) => act({ t: "markerAdj", uid: u.uid, key: m.key, field: "n", delta: d })} />}
+                      </div>
+                    ))}
+                    <p className="hint">Adicionar marcador:</p>
+                    <div className="mkadd">
+                      {PRESET.map((k) => (
+                        <button key={k} className="mkbtn" onClick={() => act({ t: "markerAdd", uid: u.uid, kind: k })}>
+                          <span style={{ color: MARKER_META[k].color }}><MarkerIcon kind={k} size={22} /></span>{MARKER_META[k].short}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="row">
+                      <input value={mkName} maxLength={20} placeholder="Marcador personalizado: nome" aria-label="Nome do marcador personalizado" onChange={(e) => setMkName(e.target.value)} />
+                      <button className="who" onClick={() => { if (act({ t: "markerAdd", uid: u.uid, kind: "custom", name: mkName })) setMkName(""); }}>Adicionar</button>
+                    </div>
+                  </div>
                   {u.relics.length > 0 && (
                     <>
                       <p className="hint">Relíquias vinculadas:</p>

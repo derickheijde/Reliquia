@@ -32,11 +32,20 @@ const ABILITY_OK: Phase[] = [...MAIN, "standby", "battleStart", "battleDamage", 
 /** Fases B começam com o oponente; as demais, com o jogador do turno. */
 export const initialPriority = (p: Phase, active: Seat): Seat => (p === "main1B" || p === "main2B" ? other(active) : active);
 
+export type MarkerKind = "veneno" | "bravura" | "arquivo" | "rascunho" | "pagina" | "bonus" | "custom";
+export const MARKER_NAME: Record<Exclude<MarkerKind, "custom">, string> = {
+  veneno: "Marcador de Veneno", bravura: "Marcador de Bravura", arquivo: "Marcador de Arquivo",
+  rascunho: "Marcador de Rascunho", pagina: "Marcador de Página", bonus: "Marcador +X/+X",
+};
+/** n: quantidade; atk/hp: usados só pelo marcador +X/+X. Os marcadores são contadores: não alteram o ataque/saúde sozinhos. */
+export interface Marker { key: string; kind: MarkerKind; name: string; n: number; atk: number; hp: number }
+
 export interface Unit {
   uid: string; owner: Seat; col: number; row: number; facing: Dir;
   atk: number; hp: number; // valores atuais, independentes dos impressos
   enteredTurn: number; movedTurn: number; rotatedTurn: number;
   relics: string[];
+  markers?: Marker[];
 }
 export interface PlayerState {
   life: number; deck: string[]; hand: string[]; grave: string[]; exile: string[];
@@ -71,6 +80,8 @@ export type Action =
   | { t: "detach"; relic: string }
   | { t: "nextTurn" }
   | { t: "free"; on: boolean }
+  | { t: "markerAdd"; uid: string; kind: MarkerKind; name?: string }
+  | { t: "markerAdj"; uid: string; key: string; field: "n" | "atk" | "hp"; delta: number }
   | { t: "declare"; seat: Seat; kind: StackKind; text: string; action?: Action; trigger?: boolean }
   | { t: "pass"; seat: Seat }
   | { t: "resolveTop" }
@@ -263,7 +274,7 @@ export function applyAction(prev: Game, a: Action): Result {
       removeUid(g, a.uid, loc);
       g.revealed = g.revealed.filter((x) => x !== a.uid);
       const d = defOf(g, a.uid);
-      g.units.push({ uid: a.uid, owner: seat, col: a.col, row: a.row, facing: a.facing, atk: d.attack ?? 0, hp: d.health ?? 0, enteredTurn: g.turn, movedTurn: -1, rotatedTurn: -1, relics: [] });
+      g.units.push({ uid: a.uid, owner: seat, col: a.col, row: a.row, facing: a.facing, atk: d.attack ?? 0, hp: d.health ?? 0, enteredTurn: g.turn, movedTurn: -1, rotatedTurn: -1, relics: [], markers: [] });
       log(`${nm(a.uid)} entrou no campo (${who(seat)}).`);
       return { g };
     }
@@ -411,6 +422,36 @@ export function applyAction(prev: Game, a: Action): Result {
       }
       g.units = g.units.filter((u) => u.hp > 0);
       log(`Destruídas: ${dead.map((u) => nm(u.uid)).join(", ")}.`);
+      return { g };
+    }
+    case "markerAdd": {
+      const u = g.units.find((x) => x.uid === a.uid);
+      if (!u) return fail("Unidade não encontrada.");
+      const name = (a.name ?? "").trim().slice(0, 20);
+      if (a.kind === "custom" && !name) return fail("Dê um nome ao marcador personalizado.");
+      const key = a.kind === "custom" ? `custom:${name.toLowerCase()}` : a.kind;
+      if (!u.markers) u.markers = [];
+      const m = u.markers.find((x) => x.key === key);
+      if (m) {
+        if (a.kind === "bonus") { m.atk = Math.min(99, m.atk + 1); m.hp = Math.min(99, m.hp + 1); }
+        else m.n = Math.min(99, m.n + 1);
+      } else {
+        if (u.markers.length >= 12) return fail("Limite de 12 tipos de marcador por Unidade.");
+        const bonus = a.kind === "bonus";
+        u.markers.push({ key, kind: a.kind, name: a.kind === "custom" ? name : "", n: bonus ? 0 : 1, atk: bonus ? 1 : 0, hp: bonus ? 1 : 0 });
+      }
+      log(`${nm(u.uid)} recebeu: ${a.kind === "custom" ? name : MARKER_NAME[a.kind]}.`);
+      return { g };
+    }
+    case "markerAdj": {
+      const u = g.units.find((x) => x.uid === a.uid);
+      const list = u?.markers ?? [];
+      const m = list.find((x) => x.key === a.key);
+      if (!u || !m) return fail("Marcador não encontrado.");
+      if ((m.kind === "bonus") !== (a.field !== "n")) return fail("Campo inválido para este marcador.");
+      m[a.field] = Math.max(0, Math.min(99, m[a.field] + a.delta));
+      const empty = m.kind === "bonus" ? m.atk === 0 && m.hp === 0 : m.n === 0;
+      if (empty) u.markers = list.filter((x) => x !== m); // chegou a zero: o marcador some
       return { g };
     }
     case "free":
