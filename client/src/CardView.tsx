@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
-import { CAT, DIR_ANGLE, RANGE, isUnitLike, type Card, type Dir } from "./cards";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { CAT, DIR_ANGLE, isUnitLike, type Card, type Dir } from "./cards";
 
+/** Seta de direção usada nas fichas do tabuleiro (não faz parte do desenho da carta). */
 export function Compass({ attack = [], place = [], size = 64 }: { attack?: Dir[]; place?: Dir[]; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
@@ -24,84 +25,124 @@ export function Compass({ attack = [], place = [], size = 64 }: { attack?: Dir[]
   );
 }
 
-function RangeIcon({ range }: { range: "melee" | "ranged" }) {
-  return (
-    <span className="rng" title={RANGE[range]} role="img" aria-label={RANGE[range]}>
-      {range === "ranged" ? (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-          <circle cx="12" cy="12" r="6.5" />
-          <path d="M12 2v6M12 16v6M2 12h6M16 12h6" />
-          <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" />
-        </svg>
-      ) : (
-        <svg viewBox="0 0 24 24">
-          <rect x="4" y="7" width="16" height="13" rx="4.5" fill="currentColor" />
-          <path d="M8.3 7v6M12 7v6M15.7 7v6M7 16.5h9.5" stroke="var(--c)" strokeWidth="1.3" strokeLinecap="round" fill="none" />
-        </svg>
-      )}
-    </span>
-  );
+/*
+ * Desenho da carta, medido nos layouts do Photoshop (800x1169 + borda de 15 px = 830x1199).
+ * Tudo abaixo está em unidades dessa tela; o texto e a imagem é que se ajustam às caixas.
+ */
+const EDITION = "Relíquia | 1ª Edição";
+const CX = 415, CY = 665, R = 220; // centro da estrela de setas
+const wedge = (d: Dir) => {
+  const a = DIR_ANGLE[d];
+  const pt = (deg: number) => { const r = (deg * Math.PI) / 180; return `${(CX + R * Math.sin(r)).toFixed(1)},${(CY - R * Math.cos(r)).toFixed(1)}`; };
+  return `${CX},${CY} ${pt(a - 22.5)} ${pt(a + 22.5)}`;
+};
+/** Realce das bordas das caixas (cores medidas nas cartas de exemplo): 1 linha clara e 3 que escurecem para baixo. */
+const BEVEL: Record<Card["category"], [string, string, string, string]> = {
+  unit: ["#95707f", "#6e3a4f", "#40001a", "#2f0013"],
+  protagonist: ["#afa1b1", "#927e94", "#6d5570", "#503e51"],
+  ability: ["#7090b1", "#3a6794", "#003770", "#002852"],
+  relic: ["#8c8c71", "#61613c", "#303002", "#232301"],
+  field: ["#737373", "#3f3f3f", "#060606", "#040404"],
+};
+const BEVEL_Y = [15, 80, 600, 725, 1179];
+// placa em forma de estrela de 8 pontas (quadrado + losango) atrás da estrela de setas
+const PLATE = [[0, -60], [18, -42], [42, -42], [42, -18], [60, 0], [42, 18], [42, 42], [18, 42], [0, 60], [-18, 42], [-42, 42], [-42, 18], [-60, 0], [-42, -18], [-42, -42], [-18, -42]]
+  .map(([x, y]) => `${CX + x},${CY + y}`).join(" ");
+const ICON = { melee: { w: 91, h: 95 }, ranged: { w: 95, h: 95 } } as const;
+const FX_SIZE = 25; // tamanho do texto de efeito no layout
+const fxSize = (k: number) => `calc(var(--u) * ${(FX_SIZE * k).toFixed(2)})`;
+
+/** Diminui a fonte até o texto caber na largura da caixa. */
+function fitText(el: SVGTextElement, base: number, max: number) {
+  el.setAttribute("font-size", String(base));
+  const w = el.getComputedTextLength();
+  if (w > max) el.setAttribute("font-size", String(Math.max(base * (max / w) * 0.98, base * 0.35)));
 }
 
-function FieldArrows({ up, down }: { up: boolean; down: boolean }) {
-  const col = (on: boolean) => (on ? "#ffe9a8" : "rgba(255,255,255,.25)");
-  return (
-    <svg width="34" height="64" viewBox="0 0 34 64" aria-hidden="true">
-      <g fill="none" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
-        <g stroke={col(up)}><path d="M17 28V6M8 15L17 5L26 15" /></g>
-        <g stroke={col(down)}><path d="M17 36V58M8 49L17 59L26 49" /></g>
-      </g>
-    </svg>
-  );
+/** Textos entre parênteses (lembretes de regra) saem em itálico, como no layout. */
+function renderEffect(text: string): ReactNode[] {
+  return text.split(/(\([^()]*\))/).map((part, i) => (part.startsWith("(") && part.endsWith(")") ? <i key={i}>{part}</i> : part));
 }
 
-/** Nome em uma linha só: a fonte diminui até caber na caixa, que tem sempre a mesma altura. */
-function FitName({ text }: { text: string }) {
-  const ref = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const fit = () => {
-      el.style.fontSize = "7.5cqw";
-      const r = el.scrollWidth > el.clientWidth ? el.clientWidth / el.scrollWidth : 1;
-      el.style.fontSize = `${7.5 * Math.max(r * 0.97, 0.35)}cqw`;
-    };
-    fit();
-    document.fonts?.ready.then(fit);
-  }, [text]);
-  return <h3 ref={ref}>{text}</h3>;
+function FieldArrow({ x, up, on }: { x: number; up: boolean; on: boolean }) {
+  const s = up ? 1 : -1;
+  const d = `M${x},${CY - 36 * s} L${x + 30},${CY - 2 * s} H${x + 12} V${CY + 36 * s} H${x - 12} V${CY - 2 * s} H${x - 30} Z`;
+  return <path d={d} fill="#ecebf0" stroke="#1a1a1a" strokeWidth="3" strokeLinejoin="round" opacity={on ? 0.95 : 0.2} />;
 }
 
 export default function CardView({ card, imageSrc }: { card: Card; imageSrc?: string }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const m = CAT[card.category];
   const src = imageSrc ?? card.imageUrl;
+  const unit = isUnitLike(card);
+  const name = card.name || "Sem nome";
+  const nameRef = useRef<SVGTextElement>(null);
+  const atkRef = useRef<SVGTextElement>(null);
+  const hpRef = useRef<SVGTextElement>(null);
+  const fxRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const fit = () => {
+      if (nameRef.current) fitText(nameRef.current, 40, 770);
+      if (atkRef.current) fitText(atkRef.current, 93, 84);
+      if (hpRef.current) fitText(hpRef.current, 93, 84);
+      const el = fxRef.current;
+      if (!el) return;
+      el.style.fontSize = fxSize(1);
+      if (el.scrollHeight <= el.clientHeight + 1) return;
+      let lo = 0.3, hi = 1;
+      for (let i = 0; i < 7; i++) {
+        const mid = (lo + hi) / 2;
+        el.style.fontSize = fxSize(mid);
+        if (el.scrollHeight <= el.clientHeight + 1) lo = mid; else hi = mid;
+      }
+      el.style.fontSize = fxSize(lo);
+    };
+    fit();
+    document.fonts?.ready.then(fit);
+  }, [name, card.effect, card.attack, card.health, unit]);
+
+  const icon = unit && card.range ? ICON[card.range] : null;
+  const label = `${m.label}: ${name}${card.subtypes?.length ? ` (${card.subtypes.join(", ")})` : ""}`;
   return (
     <div className="cw">
-      <article className="card" style={{ "--c": m.color, "--ink": m.ink } as CSSProperties}>
-        <header>
-          <FitName text={card.name || "Sem nome"} />
-          <span className="serial">{card.serial}</span>
-        </header>
-        <div className="art">
-          {src ? <img src={src} alt="" /> : <div className="noimg">Sem imagem</div>}
-          {isUnitLike(card) && (
-            <div className="cmp"><Compass attack={card.attackArrows} place={card.placeArrows} size={58} /></div>
+      <article className="rcard" role="img" aria-label={label}>
+        <svg className="rc-svg" viewBox="0 0 830 1199" aria-hidden="true">
+          {unit && (
+            <defs>
+              <clipPath id={`${uid}a`}>{(card.attackArrows ?? []).map((d) => <polygon key={d} points={wedge(d)} />)}</clipPath>
+              <clipPath id={`${uid}p`}>{(card.placeArrows ?? []).map((d) => <polygon key={d} points={wedge(d)} />)}</clipPath>
+            </defs>
+          )}
+          <image href={`/cards/frame-${card.category}.webp`} width="830" height="1199" />
+          {src && <image href={src} x="20" y="85" width="790" height="515" preserveAspectRatio="xMidYMid slice" />}
+          {BEVEL_Y.map((y) => BEVEL[card.category].map((c, i) => <rect key={`${y}-${i}`} x={y === 15 || y === 1179 ? 15 : 20} y={y + i} width={y === 15 || y === 1179 ? 800 : 790} height="1" fill={c} />))}
+          <polygon points={PLATE} fill="rgba(0,0,0,.38)" stroke="rgba(255,255,255,.16)" strokeWidth="1.5" />
+          <image href="/cards/star-base.png" x="315" y="565" width="200" height="200" opacity=".86" />
+          {unit && (
+            <>
+              <image href="/cards/star-place.png" x="315" y="565" width="200" height="200" clipPath={`url(#${uid}p)`} style={{ mixBlendMode: "multiply" }} />
+              <image href="/cards/star-atk.png" x="315" y="565" width="200" height="200" clipPath={`url(#${uid}a)`} />
+              {icon && card.range && <image href={`/cards/icon-${card.range}.png`} x={618 - icon.w / 2} y={666 - icon.h / 2} width={icon.w} height={icon.h} />}
+            </>
           )}
           {card.category === "field" && (
-            <div className="cmp"><FieldArrows up={!!card.arrows?.up} down={!!card.arrows?.down} /></div>
+            <>
+              <FieldArrow x={150} up on={!!card.arrows?.up} />
+              <FieldArrow x={275} up={false} on={!!card.arrows?.down} />
+            </>
           )}
-        </div>
-        <div className="kind">
-          <span className="kt" title={card.subtypes?.length ? `${m.label} — ${card.subtypes.join(", ")}` : m.label}>{m.label}{card.subtypes?.length ? ` — ${card.subtypes.join(", ")}` : ""}</span>
-          {isUnitLike(card) && card.range && <RangeIcon range={card.range} />}
-        </div>
-        <p className="fx">{card.effect}</p>
-        {isUnitLike(card) && (
-          <footer>
-            <span className="atk" title="Ataque">{card.attack ?? 0}</span>
-            <span className="hp" title="Saúde">{card.health ?? 0}</span>
-          </footer>
-        )}
+          <text ref={nameRef} x="26" y="63" fontSize="40" className="rc-name">{name}</text>
+          {unit && (
+            <>
+              <text ref={atkRef} x="77" y="702" fontSize="93" textAnchor="middle" className="rc-num">{card.attack ?? 0}</text>
+              <text ref={hpRef} x="286" y="702" fontSize="93" textAnchor="middle" className="rc-num">{card.health ?? 0}</text>
+            </>
+          )}
+          <text x="25" y="1170" className="rc-foot">{EDITION}</text>
+          <text x="805" y="1170" textAnchor="end" className="rc-foot">{card.serial.replace(/-/g, "_")}</text>
+        </svg>
+        <div className="rc-fx" ref={fxRef}>{renderEffect(card.effect)}</div>
       </article>
     </div>
   );

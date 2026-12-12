@@ -87,6 +87,8 @@ function Bar({ game, seat, mine, act, open, name, tools }: { game: Game; seat: S
   return (
     <div className={`pbar s${seat}`}>
       <strong>{name ?? `Jogador ${seat + 1}`}</strong>
+      <span className="pile" title={`Deck: ${p.deck.length} cartas`}><img src="/cards/back.webp" alt="" /><b>{p.deck.length}</b></span>
+      {!mine && <span className="backs" title={`Mão: ${p.hand.length} cartas`}>{Array.from({ length: Math.min(p.hand.length, 10) }, (_, i) => <img key={i} src="/cards/back.webp" alt="" />)}</span>}
       <span className="life">
         {[-5, -1].map((d) => <button key={d} className="qb" aria-label={`Vida ${d}`} onClick={() => act({ t: "life", seat, delta: d })}>{d}</button>)}
         <b title="Vida">{p.life}</b>

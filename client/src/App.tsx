@@ -81,7 +81,7 @@ function Home({ name, onName }: { name: string | null; onName: (n: string) => vo
           </>
         )}
       </div>
-      <div className="hero-star"><Star /></div>
+      <div className="hero-star"><img className="hero-back" src="/cards/back.webp" alt="Verso das cartas de Relíquia" /></div>
     </section>
   );
 }
@@ -107,7 +107,7 @@ export default function App() {
   return (
     <>
       <header className="top">
-        <Link to="/" className="brand"><Star size={28} /><span>Relíquia</span></Link>
+        <Link to="/" className="brand"><img src="/cards/logo.png" width={32} height={32} alt="" /><span>Relíquia</span></Link>
         <nav aria-label="Principal">
           {AREAS.map((a) => <NavLink key={a.to} to={a.to}>{a.title}</NavLink>)}
         </nav>

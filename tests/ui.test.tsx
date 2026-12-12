@@ -53,3 +53,15 @@ test("Mesa renderiza em todas as fases, nas duas visões, com pilha, combate e d
   g.players[1].life = 0; g.exhausted = [0];
   assert.match(render(g, 0), /condição de derrota/);
 });
+
+test("CardView usa a moldura do tipo, a estrela colorida e o ícone de especialidade", () => {
+  const html = renderToString(<CardView card={{ ...defs.u, attackArrows: ["N", "E"], placeArrows: ["S"], range: "ranged" }} />);
+  assert.match(html, /\/cards\/frame-unit\.webp/);
+  assert.match(html, /\/cards\/icon-ranged\.png/);
+  assert.equal((html.match(/<polygon/g) ?? []).length, 3 + 1); // 2 setas de ataque + 1 de posicionamento + a placa da estrela
+  assert.match(renderToString(<CardView card={{ ...defs.u, range: "melee" }} />), /icon-melee/);
+  const ab = renderToString(<CardView card={defs.a} />);
+  assert.match(ab, /frame-ability/); assert.ok(!/icon-(melee|ranged)/.test(ab) && !/star-atk/.test(ab)); // Habilidade não tem ataque, saúde nem setas
+  assert.match(renderToString(<CardView card={{ ...defs.p, serial: "000-10" }} />), /000_10/); // número de série como no layout
+  assert.match(renderToString(<CardView card={defs.u} />), /<i>\(?|Linha 1/);
+});

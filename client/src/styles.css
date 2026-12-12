@@ -66,7 +66,7 @@ input, select, textarea { background: var(--panel); border: 1px solid var(--line
 .tools input { flex: 1 1 14rem; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1.25rem; }
 .cardbtn { background: none; border: 0; padding: 0; cursor: pointer; border-radius: 10px; }
-.cardbtn:hover .card { transform: translateY(-4px); }
+.cardbtn:hover .rcard { transform: translateY(-4px); }
 .cw { container-type: inline-size; width: 100%; }
 .card { aspect-ratio: 63 / 88; background: var(--c); color: var(--ink); border-radius: 5cqw; padding: 4cqw; display: flex; flex-direction: column; gap: 2cqw; border: .8cqw solid rgba(255,255,255,.35); transition: transform .15s; text-align: left; overflow: hidden; }
 .card header { display: flex; justify-content: space-between; align-items: baseline; gap: 2cqw; }
@@ -156,11 +156,11 @@ a.who { text-decoration: none; display: inline-block; }
 .pbar { border-left: 4px solid var(--oc); } .pbar.s0 { --oc: #d9a94e; } .pbar.s1 { --oc: #8fd9c0; }
 .life { display: inline-flex; align-items: center; gap: .3rem; } .life b { font: 1.5rem var(--display); min-width: 2ch; text-align: center; }
 .board-wrap { overflow-x: auto; }
-.board { --cell: clamp(48px, 6.4vw, 88px); display: grid; grid-template-columns: repeat(8, var(--cell)); grid-auto-rows: var(--cell); gap: 3px; width: max-content; margin: 0 auto; }
+.board { --cell: clamp(46px, 5.6vw, 84px); display: grid; grid-template-columns: repeat(8, var(--cell)); grid-auto-rows: var(--cell); gap: 3px; width: max-content; margin: 0 auto; }
 .cell { position: relative; padding: 0; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; overflow: hidden; background: rgba(255,255,255,.04); }
 .cell.z0 { background: rgba(217,169,78,.09); } .cell.z1 { background: rgba(143,217,192,.09); }
 .cell.hl { outline: 3px solid var(--sky); background: rgba(124,198,238,.3); }
-.cell.sel, .fieldbtn.sel .card, .handcard.sel .card { outline: 3px solid var(--gold); }
+.cell.sel, .fieldbtn.sel .rcard, .handcard.sel .rcard { outline: 3px solid var(--gold); }
 .ext { display: grid; place-items: center; font-size: .7rem; color: var(--muted); text-align: center; border: 1px dashed var(--line); border-radius: 6px; }
 .fieldbtn { background: none; border: 0; padding: 0; width: 72%; cursor: pointer; }
 .unit { position: absolute; inset: 0; border: 3px solid var(--oc); border-radius: 5px; }
@@ -224,3 +224,18 @@ a.who { text-decoration: none; display: inline-block; }
 .sharebox { margin-top: 1rem; } .sharebox h2 { margin: 0; font: 1.4rem var(--display); }
 .sharebox textarea, .sharebox input, .form textarea { width: 100%; }
 @media (max-width: 860px) { .builder { grid-template-columns: 1fr; } }
+
+/* Carta: desenho baseado nos layouts do Photoshop */
+.rcard { position: relative; width: 100%; aspect-ratio: 830 / 1199; --u: calc(100cqw / 830); background: #000; overflow: hidden; font-family: "Abyssinica SIL", Georgia, serif; text-align: left; transition: transform .15s; }
+.rc-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.rc-name, .rc-num { fill: #f1eff4; font-family: inherit; text-shadow: 0 2px 3px rgba(0,0,0,.65); }
+.rc-foot { fill: #000; font-size: 15px; font-family: inherit; }
+.rc-fx { position: absolute; left: calc(var(--u) * 26); top: calc(var(--u) * 734); width: calc(var(--u) * 780); height: calc(var(--u) * 415); overflow: hidden; color: #dcd8e0; text-shadow: 0 1px 2px rgba(0,0,0,.6); font-size: calc(var(--u) * 25); line-height: 1.2; text-align: justify; white-space: pre-line; }
+.rc-fx i { font-style: italic; opacity: .85; font-size: .94em; }
+.pile { position: relative; display: inline-block; width: 30px; line-height: 0; }
+.pile img { width: 100%; display: block; border-radius: 3px; }
+.pile b { position: absolute; left: 0; right: 0; bottom: 3px; text-align: center; font-size: .8rem; line-height: 1; text-shadow: 0 0 4px #000; }
+.backs { display: inline-flex; padding-left: 14px; } .backs img { width: 26px; margin-left: -14px; border-radius: 2px; box-shadow: 0 0 4px rgba(0,0,0,.6); }
+.hero-back { width: min(100%, 300px); border-radius: 12px; box-shadow: 0 20px 50px rgba(0,0,0,.55); transform: rotate(4deg); }
+.brand img { border-radius: 7px; }
+@media (max-width: 760px) { .hero-back { width: 190px; } }

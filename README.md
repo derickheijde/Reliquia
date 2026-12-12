@@ -51,3 +51,9 @@ Verificação de tipos opcional: `npm run typecheck`.
 2. Em render.com: New > Blueprint, escolha o repositório (usa o `render.yaml`, plano gratuito).
 3. Em Environment, cadastre: ADMIN_PASSWORD, SESSION_SECRET, GITHUB_TOKEN, GITHUB_OWNER, GITHUB_REPO, GITHUB_BRANCH.
 4. Depois do deploy, abra o endereço `https://SEU-SERVICO.onrender.com`, entre em /admin e confira a biblioteca.
+
+## Design das cartas
+- Molduras, estrela de setas, ícones e verso extraídos dos layouts do Photoshop (`client/public/cards/`). Fonte: Abyssinica SIL (Google Fonts).
+- Todas as cartas usam a borda preta ("Comum"). As bordas de raridade ficam para a atualização dos boosters.
+- Os textos (nome, efeito, números) se ajustam às caixas do layout; o ícone de tipo de Unidade (defensor, atacante etc.) não é usado.
+- Estrela: pontas externas vermelhas = setas de ataque; pontas internas azuis = setas de posicionamento.
