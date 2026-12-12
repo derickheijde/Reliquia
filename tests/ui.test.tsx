@@ -31,13 +31,16 @@ test("Mesa renderiza em todas as fases, nas duas visões, com pilha, combate e d
   g = run(g, { t: "place", uid: b, col: 2, row: 0, facing: "S", how: "normal" });
   g = run(g, { t: "attach", relic: rel, unit: a });
   g = run(g, { t: "field", uid: fld, flipped: true });
+  g = run(g, { t: "markerAdd", uid: a, kind: "veneno" });
+  g = run(g, { t: "markerAdd", uid: a, kind: "bonus" });
+  g = run(g, { t: "markerAdd", uid: a, kind: "custom", name: "Chama" });
   g.free = false;
   g = run(g, { t: "declare", seat: 0, kind: "effect", text: "Efeito de teste" });
   for (const phase of ["draw", "standby", "main1A", "main1B", "battleStart", "battleDamage", "battleResolve", "main2A", "main2B", "end"] as const) {
     g.phase = phase;
     for (const seat of [undefined, 0, 1] as const) {
       const html = render(g, seat);
-      assert.match(html, /Pilha/); assert.match(html, /Efeito de teste/); assert.match(html, /aviso/);
+      assert.match(html, /Pilha/); assert.match(html, /Marcador de Veneno/); assert.match(html, /Chama/); assert.match(html, /Efeito de teste/); assert.match(html, /aviso/);
       if (phase.startsWith("battle")) assert.match(html, /Combate/);
     }
   }

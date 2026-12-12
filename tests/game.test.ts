@@ -199,3 +199,29 @@ test("sincronização: split/join e estado antigo sem campos novos", () => {
   const j = joinGame(init, old as never);
   assert.equal(j.phase, "draw"); assert.deepEqual(j.stack, []);
 });
+
+test("marcadores: adicionar, aumentar, diminuir, +X/+X, personalizado, somem em zero", () => {
+  let { g, uid } = put(fresh(), 0, "uni-1", 2, 4);
+  for (const kind of ["veneno", "bravura", "arquivo", "rascunho", "pagina"] as const) g = run(g, { t: "markerAdd", uid, kind });
+  assert.equal(g.units[0].markers!.length, 5);
+  g = run(g, { t: "markerAdd", uid, kind: "veneno" }); // 2º marcador de Veneno
+  g = run(g, { t: "markerAdj", uid, key: "veneno", field: "n", delta: 3 });
+  assert.equal(g.units[0].markers!.find((m) => m.key === "veneno")!.n, 5);
+  g = run(g, { t: "markerAdj", uid, key: "veneno", field: "n", delta: -2 });
+  assert.equal(g.units[0].markers!.find((m) => m.key === "veneno")!.n, 3);
+  g = run(g, { t: "markerAdd", uid, kind: "bonus" });
+  g = run(g, { t: "markerAdj", uid, key: "bonus", field: "atk", delta: 2 });
+  g = run(g, { t: "markerAdj", uid, key: "bonus", field: "hp", delta: -1 });
+  const b = g.units[0].markers!.find((m) => m.key === "bonus")!;
+  assert.deepEqual([b.atk, b.hp], [3, 0]);
+  bad(g, { t: "markerAdj", uid, key: "bonus", field: "n", delta: 1 }, /inválido/);
+  bad(g, { t: "markerAdd", uid, kind: "custom", name: "  " }, /nome/);
+  g = run(g, { t: "markerAdd", uid, kind: "custom", name: "Chama Azul" });
+  g = run(g, { t: "markerAdd", uid, kind: "custom", name: "chama azul" }); // mesmo nome: soma
+  assert.equal(g.units[0].markers!.find((m) => m.kind === "custom")!.n, 2);
+  g = run(g, { t: "markerAdj", uid, key: "custom:chama azul", field: "n", delta: -5 });
+  assert.ok(!g.units[0].markers!.some((m) => m.kind === "custom")); // zerou: sumiu
+  assert.deepEqual([g.units[0].atk, g.units[0].hp], [3, 4]); // marcadores não mudam os indicadores sozinhos
+  g = run(g, { t: "move", uid, to: "hand" });
+  assert.equal(g.units.length, 0);
+});
