@@ -225,3 +225,20 @@ test("marcadores: adicionar, aumentar, diminuir, +X/+X, personalizado, somem em 
   g = run(g, { t: "move", uid, to: "hand" });
   assert.equal(g.units.length, 0);
 });
+
+test("olhar e revelar: topo, carta da mão e mão", () => {
+  let g = fresh();
+  const top = g.players[0].deck[0];
+  g = run(g, { t: "peekTop", seat: 0 });
+  assert.equal(g.reveal, undefined); // olhar não mostra nada ao oponente
+  g = run(g, { t: "revealTop", seat: 0 });
+  assert.deepEqual([g.reveal!.what, g.reveal!.uids], ["top", [top]]);
+  g = run(g, { t: "revealCard", uid: g.players[1].hand[0] });
+  assert.deepEqual([g.reveal!.what, g.reveal!.seat], ["card", 1]);
+  g = run(g, { t: "revealHand", seat: 0 });
+  assert.equal(g.reveal!.uids.length, 5);
+  bad(g, { t: "revealCard", uid: g.players[0].deck[0] }, /mão/);
+  g.players[0].deck = [];
+  bad(g, { t: "peekTop", seat: 0 }, /vazio/); bad(g, { t: "revealTop", seat: 0 }, /vazio/);
+  g.players[0].hand = []; bad(g, { t: "revealHand", seat: 0 }, /vazia/);
+});

@@ -44,6 +44,8 @@ test("Mesa renderiza em todas as fases, nas duas visões, com pilha, combate e d
       if (phase.startsWith("battle")) assert.match(html, /Combate/);
     }
   }
+  g = run(g, { t: "revealHand", seat: 0 });
+  assert.match(render(g, 1), /revelou a mão/);
   g.phase = "battleDamage"; g.stack = []; g = run(g, { t: "calcDamage" });
   assert.match(render(g, 0), /Danos calculados/);
   g.units[0].hp = 0;
