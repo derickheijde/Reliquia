@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useCatalog } from "./useCatalog";
 import { encodeDeck } from "./deckShare";
-import { DECK_SIZE, deckTotal, loadDecks, saveDecks, type Deck } from "./deckStore";
+import { DECK_SIZE, deckTotal, loadDecks, saveDecks, validateDeck, type Deck } from "./deckStore";
 
 export default function Decks() {
   const { catalog } = useCatalog();
@@ -28,6 +28,7 @@ export default function Decks() {
     try { await navigator.clipboard.writeText(share[what]); setCopied(what); } catch { setErr("Não foi possível copiar. Selecione o texto e copie manualmente."); }
   };
 
+  const byId = new Map((catalog?.cards ?? []).map((c) => [c.id, c]));
   const sorted = [...decks].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return (
     <section>
@@ -43,12 +44,14 @@ export default function Decks() {
       {sorted.length === 0 && <p className="lead">Você ainda não tem decks. Crie o primeiro com {DECK_SIZE} cartas da biblioteca.</p>}
       <ul className="list">
         {sorted.map((d) => {
+          const issues = known ? validateDeck(d.name, d.cards, (id) => byId.get(id)) : [];
           const missing = known ? Object.keys(d.cards).filter((id) => !known.has(id)).length : 0;
           return (
             <li key={d.id}>
               <span>
                 <strong>{d.name}</strong> <em>{deckTotal(d.cards)}/{DECK_SIZE} cartas · salvo em {new Date(d.updatedAt).toLocaleDateString("pt-BR")}</em>
                 {missing > 0 && <span className="warn"> {missing === 1 ? "1 carta indisponível" : `${missing} cartas indisponíveis`}: este deck não poderá ser usado em partidas até ser corrigido.</span>}
+                {issues.length > 0 && <span className="warn"> Fora das regras atuais: {issues[0]} Edite o deck para poder usá-lo em partidas.</span>}
               </span>
               <span>
                 <Link className="who" to={`/decks/${d.id}`}>Editar</Link> <button className="who" onClick={() => openShare(d)}>Compartilhar</button> <button className="who" onClick={() => remove(d)}>Excluir</button>

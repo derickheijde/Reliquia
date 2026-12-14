@@ -1,5 +1,5 @@
 export const DECK_SIZE = 50;
-export const MAX_COPIES = 4;
+export const MAX_COPIES = 3;
 
 export interface Deck {
   id: string;
@@ -35,7 +35,7 @@ export const newId = () =>
 
 export interface CardInfo { name: string; category: string; unlimited?: boolean }
 
-/** Máximo de cópias por carta: 4; Protagonista 1 (por nome); "sem limite" até o tamanho do deck. */
+/** Máximo de cópias por carta: 3; Protagonista 1 (por nome); "sem limite" até o tamanho do deck. */
 export const maxCopies = (c?: CardInfo): number =>
   !c ? MAX_COPIES : c.category === "protagonist" ? 1 : c.unlimited ? DECK_SIZE : MAX_COPIES;
 

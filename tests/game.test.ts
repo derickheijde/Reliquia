@@ -41,11 +41,11 @@ const advance = (g: Game, seat: Seat): Game => {
 
 test("deck: 49, 50, 51 cartas e limite de cópias", () => {
   const info = (id: string) => ({ name: id, category: "unit" });
-  const mk = (n: number) => { const d: Record<string, number> = {}; let left = n, i = 0; while (left > 0) { const q = Math.min(4, left); d[`c${i++}`] = q; left -= q; } return d; };
+  const mk = (n: number) => { const d: Record<string, number> = {}; let left = n, i = 0; while (left > 0) { const q = Math.min(3, left); d[`c${i++}`] = q; left -= q; } return d; };
   assert.match(validateDeck("D", mk(49), info).join(), /Falta 1 carta/);
   assert.deepEqual(validateDeck("D", mk(50), info), []);
   assert.match(validateDeck("D", mk(51), info).join(), /1 carta a mais/);
-  assert.match(validateDeck("D", { ...mk(46), x: 5 }, info).join(), /máximo é 4/);
+  assert.match(validateDeck("D", { ...mk(46), x: 4 }, info).join(), /máximo é 3/);
   assert.match(validateDeck("", mk(50), info).join(), /nome/);
 });
 test("deck: sem limite de cópias e Protagonista 1 por nome", () => {
@@ -119,7 +119,14 @@ test("pilha LIFO: resposta resolve antes", () => {
 test("fases passam pela pilha e prioridade alterna entre turnos", () => {
   let g = newGame([deck, deck], defs); // turno 1: jogador 0 é o do turno
   assert.equal(g.phase, "draw");
+  bad(g, { t: "declare", seat: 0, kind: "phase", text: "x", action: { t: "advance" } }, /os dois jogadores precisam comprar/);
+  g = run(g, { t: "drawStep", seat: 0 });
+  bad(g, { t: "drawStep", seat: 0 }, /já comprou/);
+  bad(g, { t: "declare", seat: 0, kind: "phase", text: "x", action: { t: "advance" } }, /os dois jogadores precisam comprar/);
+  g = run(g, { t: "drawStep", seat: 1 });
+  assert.deepEqual([g.players[0].hand.length, g.players[1].hand.length], [6, 6]); // os dois compraram
   g = advance(g, 0); assert.equal(g.phase, "standby");
+  bad(g, { t: "drawStep", seat: 0 }, /Etapa de compra/);
 });
 test("fases: 1B e 2B começam com o oponente; fim do turno troca o jogador", () => {
   let g = newGame([deck, deck], defs);
@@ -241,4 +248,69 @@ test("olhar e revelar: topo, carta da mão e mão", () => {
   g.players[0].deck = [];
   bad(g, { t: "peekTop", seat: 0 }, /vazio/); bad(g, { t: "revealTop", seat: 0 }, /vazio/);
   g.players[0].hand = []; bad(g, { t: "revealHand", seat: 0 }, /vazia/);
+});
+
+test("fichas: criar, posicionar em qualquer casa e sumir ao sair do campo", () => {
+  let g = fresh();
+  const graves = [g.players[0].grave.length, g.players[1].grave.length];
+  const uid = "t" + g.nextId;
+  g = run(g, { t: "token", seat: 0, def: defs["uni-1"] });
+  assert.deepEqual(g.staged, [uid]);
+  bad(g, { t: "token", seat: 0, def: defs["hab-1"] }, /Habilidade/);
+  bad(g, { t: "placeToken", uid, col: 0, row: 9, facing: "N" }, /casa livre/);
+  g = run(g, { t: "placeToken", uid, col: 3, row: 2, facing: "N" }); // linha neutra: sem a restrição da linha de trás
+  assert.equal(g.units[0].uid, uid); assert.equal(g.units[0].enteredTurn, g.turn); assert.equal(g.staged.length, 0);
+  assert.deepEqual([g.units[0].atk, g.units[0].hp], [3, 4]);
+  bad(g, { t: "moveUnit", uid, col: 3, row: 1 }, /entraram neste turno/); // funciona como Unidade
+  g = run(g, { t: "move", uid, to: "hand" }); // ficha nunca volta à mão
+  assert.equal(g.units.length, 0);
+  assert.ok(!g.players[0].hand.includes(uid) && !g.players[0].deck.includes(uid));
+  assert.deepEqual([g.players[0].grave.length, g.players[1].grave.length], graves);
+  assert.equal(locateNone(g, uid), true);
+});
+const locateNone = (g: Game, uid: string) => !g.units.some((u) => u.uid === uid) && !g.staged.includes(uid) && ![0, 1].some((s) => ["hand", "deck", "grave", "exile"].some((z) => (g.players[s as Seat] as never as Record<string, string[]>)[z].includes(uid)));
+test("fichas: Relíquia vincula, desvincula e some; ficha destruída não vai ao cemitério", () => {
+  let { g, uid: unit } = put(fresh(), 0, "uni-1", 2, 4);
+  const relTok = "t" + g.nextId;
+  g = run(g, { t: "token", seat: 0, def: defs["rel-1"] });
+  g = run(g, { t: "attach", relic: relTok, unit }); // direto da lista de fichas
+  assert.deepEqual(g.units[0].relics, [relTok]);
+  g = run(g, { t: "detach", relic: relTok });
+  assert.ok(locateNone(g, relTok) && g.units[0].relics.length === 0 && !g.revealed.includes(relTok));
+  const rel2 = "t" + g.nextId;
+  g = run(g, { t: "token", seat: 0, def: defs["rel-1"] });
+  g = run(g, { t: "attach", relic: rel2, unit });
+  const normalRel = give(g, 0, "rel-1");
+  g = run(g, { t: "attach", relic: normalRel, unit });
+  g = run(g, { t: "move", uid: unit, to: "grave" });
+  assert.ok(g.players[0].grave.includes(unit) && g.players[0].grave.includes(normalRel)); // a Relíquia comum vai ao cemitério
+  assert.ok(!g.players[0].grave.includes(rel2) && locateNone(g, rel2)); // a ficha desaparece
+  // Unidade-ficha com 0 de saúde
+  const tk = "t" + g.nextId;
+  g = run(g, { t: "token", seat: 1, def: defs["pro-1"] });
+  g = run(g, { t: "placeToken", uid: tk, col: 0, row: 0, facing: "S" });
+  g = run(g, { t: "stat", uid: tk, stat: "hp", delta: -9 });
+  g = run(g, { t: "destroyZero" });
+  assert.ok(locateNone(g, tk) && !g.players[1].grave.includes(tk));
+});
+test("fichas: Campo, descartar, e carta que não estava nos decks", () => {
+  let g = fresh();
+  const f = "t" + g.nextId;
+  g = run(g, { t: "token", seat: 1, def: defs["cam-1"] });
+  g = run(g, { t: "field", uid: f, flipped: true });
+  assert.equal(g.players[1].field!.uid, f);
+  g = run(g, { t: "move", uid: f, to: "exile" });
+  assert.ok(g.players[1].field === null && locateNone(g, f) && !g.players[1].exile.includes(f));
+  const d = "t" + g.nextId;
+  g = run(g, { t: "token", seat: 0, def: defs["rel-1"] });
+  g = run(g, { t: "discardToken", uid: d });
+  assert.equal(g.staged.length, 0);
+  const novo = { ...defs["rel-1"], id: "rel-99", name: "Relíquia Nova" };
+  const n = "t" + g.nextId;
+  g = run(g, { t: "token", seat: 0, def: novo });
+  assert.equal(g.xdefs["rel-99"].name, "Relíquia Nova");
+  const { init, dyn } = splitGame(g); // as fichas viajam no estado que muda; a parte fixa não as conhece
+  assert.ok(!init.defs["rel-99"] && !(n in init.inst));
+  assert.deepEqual(joinGame(init, dyn), g);
+  assert.equal(joinGame(init, dyn).defs["rel-99"].name, "Relíquia Nova");
 });

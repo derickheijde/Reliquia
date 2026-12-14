@@ -57,3 +57,10 @@ Verificação de tipos opcional: `npm run typecheck`.
 - Todas as cartas usam a borda preta ("Comum"). As bordas de raridade ficam para a atualização dos boosters.
 - Os textos (nome, efeito, números) se ajustam às caixas do layout; o ícone de tipo de Unidade (defensor, atacante etc.) não é usado.
 - Estrela: pontas externas vermelhas = setas de ataque; pontas internas azuis = setas de posicionamento.
+
+## Regras fixadas nesta versão
+- Cópias por carta no deck: 3 (Protagonista: 1 por nome; cartas "sem limite de cópias" ignoram o máximo).
+- Etapa de compra: os dois jogadores compram uma carta; a fase só avança depois que ambos compraram.
+- Etapa de dano: só podem ser ativadas Habilidades que causam dano e Habilidades desencadeadas (aviso na tela; não é bloqueado pelo sistema).
+- Fichas: cópia de qualquer carta (menos Habilidade), com a marca FICHA. Podem ser posicionadas em qualquer casa livre; fichas de Relíquia são vinculadas a uma Unidade/Protagonista; fichas de Campo vão ao espaço de Campo. Ao sair do campo (destruída, exilada, desvinculada etc.) a ficha simplesmente desaparece: não vai ao cemitério, ao exílio nem à mão. Ficha de Unidade/Protagonista funciona como a carta original.
+- Setas de posicionamento: a faceta escura de cada ponta da estrela é pintada de azul; as pontas externas são pintadas de vermelho (ataque).

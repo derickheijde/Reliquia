@@ -65,3 +65,22 @@ test("CardView usa a moldura do tipo, a estrela colorida e o ícone de especiali
   assert.match(renderToString(<CardView card={{ ...defs.p, serial: "000-10" }} />), /000_10/); // número de série como no layout
   assert.match(renderToString(<CardView card={defs.u} />), /<i>\(?|Linha 1/);
 });
+
+test("fichas: marca FICHA na carta, lista de fichas aguardando e Relíquia vinculada visível", () => {
+  assert.match(renderToString(<CardView card={defs.u} token />), /FICHA/);
+  assert.ok(!/FICHA/.test(renderToString(<CardView card={defs.u} />)));
+  let g = newGame([{ u: 8, r: 8, f: 8, p: 1, a: 8 }, { u: 8, r: 8, f: 8, p: 1, a: 8 }], defs);
+  g.free = true;
+  const uid = g.players[0].deck.find((x) => g.inst[x] === "u")!;
+  g.players[0].deck = g.players[0].deck.filter((x) => x !== uid); g.players[0].hand.push(uid);
+  g = run(g, { t: "place", uid, col: 2, row: 4, facing: "N", how: "normal" });
+  const tk = "t" + g.nextId;
+  g = run(g, { t: "token", seat: 0, def: defs.r });
+  assert.match(render(g, 0), /Fichas aguardando um lugar/);
+  g = run(g, { t: "attach", relic: tk, unit: uid });
+  assert.ok(!/Fichas aguardando/.test(render(g, 0)));
+  const tu = "t" + g.nextId;
+  g = run(g, { t: "token", seat: 0, def: defs.u });
+  g = run(g, { t: "placeToken", uid: tu, col: 4, row: 2, facing: "N" });
+  assert.match(render(g, 0), /utk/); // Unidade-ficha leva a etiqueta FICHA no tabuleiro
+});

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useCatalog } from "./useCatalog";
-import { deckTotal, loadDecks } from "./deckStore";
+import { deckTotal, loadDecks, validateDeck } from "./deckStore";
 import type { Card } from "./cards";
 
 export interface DeckOption { key: string; label: string; cards: Record<string, number> }
@@ -12,9 +12,9 @@ export function useDeckOptions() {
   const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const options = useMemo<DeckOption[]>(() => {
     const test: Record<string, number> = {};
-    for (const c of cards) test[c.id] = c.category === "protagonist" ? 1 : 4;
+    for (const c of cards) test[c.id] = c.category === "protagonist" ? 1 : 3;
     const list: DeckOption[] = [{ key: "teste", label: `Teste: biblioteca inteira (${deckTotal(test)} cartas)`, cards: test }];
-    for (const d of loadDecks()) if (Object.keys(d.cards).every((id) => byId.has(id))) list.push({ key: d.id, label: `${d.name} (${deckTotal(d.cards)} cartas)`, cards: d.cards });
+    for (const d of loadDecks()) if (Object.keys(d.cards).every((id) => byId.has(id)) && validateDeck(d.name, d.cards, (id) => byId.get(id)).length === 0) list.push({ key: d.id, label: `${d.name} (${deckTotal(d.cards)} cartas)`, cards: d.cards });
     return list;
   }, [cards, byId]);
   return { options, byId, cards, error, loaded: !!catalog };

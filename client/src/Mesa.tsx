@@ -4,14 +4,14 @@ import CardModal from "./CardModal";
 import { MarkerIcon, MARKER_META, PRESET, markerLabel } from "./markers";
 import { useCatalog } from "./useCatalog";
 import { deckTotal, loadDecks } from "./deckStore";
-import { CAT, DIR_ANGLE, isUnitLike, matchCard, type Card, type Dir } from "./cards";
+import { CAT, DIR_ANGLE, isUnitLike, matchCard, sortCards, type Card, type Dir } from "./cards";
 import { COLS, ROWS, DEST_LABEL, DIR_LIST, PHASES, PHASE_LABEL, applyAction, computeAttacks, defOf, locate, newGame, opposite, other, priorityOf, unitAt, type Action, type Dest, type StackKind, type Game, type Seat, type Unit } from "./game";
 
 const ARROW: Record<Dir, string> = { N: "↑", NE: "↗", E: "→", SE: "↘", S: "↓", SW: "↙", W: "←", NW: "↖" };
-const WHERE = { hand: "na mão", deck: "no deck", grave: "no cemitério", exile: "no exílio", field: "no espaço de Campo", unit: "no tabuleiro", relic: "vinculada a uma Unidade" } as const;
+const WHERE = { hand: "na mão", deck: "no deck", grave: "no cemitério", exile: "no exílio", field: "no espaço de Campo", unit: "no tabuleiro", relic: "vinculada a uma Unidade", staged: "ficha aguardando um lugar" } as const;
 const DESTS: Dest[] = ["hand", "grave", "exile", "deckTop", "deckBottom"];
 type Act = (a: Action) => boolean;
-type Mode = { t: "place"; uid: string; how: "normal" | "effect" } | { t: "move"; uid: string } | { t: "attach"; uid: string } | null;
+type Mode = { t: "place"; uid: string; how: "normal" | "effect" } | { t: "move"; uid: string } | { t: "attach"; uid: string } | { t: "placeToken"; uid: string } | null;
 
 function Facing({ value, onPick, flip }: { value: Dir; onPick: (d: Dir) => void; flip: boolean }) {
   const grid: (Dir | null)[] = ["NW", "N", "NE", "W", null, "E", "SW", "S", "SE"];
@@ -82,7 +82,7 @@ function ZoneModal({ game, seat, z, act, onClose, onZoom }: { game: Game; seat: 
   );
 }
 
-function Bar({ game, seat, mine, act, open, name, tools }: { game: Game; seat: Seat; mine: boolean; act: Act; name?: string; tools?: { peek: () => void; revealTop: () => void; revealHand: () => void }; open: (seat: Seat, z: "deck" | "grave" | "exile") => void }) {
+function Bar({ game, seat, mine, act, open, name, tools }: { game: Game; seat: Seat; mine: boolean; act: Act; name?: string; tools?: { peek: () => void; revealTop: () => void; revealHand: () => void; token: () => void }; open: (seat: Seat, z: "deck" | "grave" | "exile") => void }) {
   const p = game.players[seat];
   return (
     <div className={`pbar s${seat}`}>
@@ -103,10 +103,34 @@ function Bar({ game, seat, mine, act, open, name, tools }: { game: Game; seat: S
           <button className="who" onClick={tools?.peek}>Olhar topo</button>
           <button className="who" onClick={tools?.revealTop}>Revelar topo</button>
           <button className="who" onClick={tools?.revealHand}>Revelar mão</button>
+          <button className="who" onClick={tools?.token}>Criar ficha</button>
         </>
       ) : <span>Deck: {p.deck.length}</span>}
       <button className="who" onClick={() => open(seat, "grave")}>Cemitério ({p.grave.length})</button>
       <button className="who" onClick={() => open(seat, "exile")}>Exílio ({p.exile.length})</button>
+    </div>
+  );
+}
+
+function TokenModal({ cards, onPick, onClose }: { cards: Card[]; onPick: (c: Card) => void; onClose: () => void }) {
+  const [q, setQ] = useState("");
+  const list = sortCards(cards.filter((c) => c.category !== "ability" && matchCard(c, q)), "serial-asc");
+  return (
+    <div className="overlay" onClick={onClose} role="dialog" aria-modal="true" aria-label="Criar ficha">
+      <div className="zmodal" onClick={(e) => e.stopPropagation()}>
+        <div className="adm-top"><h2>Criar ficha</h2><button className="who" onClick={onClose}>Fechar</button></div>
+        <p className="hint">A ficha é uma cópia da carta escolhida, com a marca FICHA. Ela não vai para a mão, o cemitério nem o exílio: simplesmente desaparece ao sair do campo.</p>
+        <div className="tools"><input type="search" placeholder="Buscar por nome ou subtipo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar carta" /></div>
+        {list.length === 0 && <p className="hint">Nenhuma carta encontrada (a biblioteca precisa estar carregada).</p>}
+        <div className="grid tiles">
+          {list.map((c) => (
+            <div key={c.id} className="tile">
+              <CardView card={c} token />
+              <button className="btn" onClick={() => onPick(c)}>Criar esta ficha</button>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -122,6 +146,7 @@ function UnitTile({ game, u, flip }: { game: Game; u: Unit; flip: boolean }) {
       <span className="uatk">{u.atk}</span>
       <span className="uhp">{u.hp}</span>
       {u.relics.length > 0 && <span className="urel">◆{u.relics.length}</span>}
+      {game.tokens?.[u.uid] && <span className="utk">FICHA</span>}
       {(u.markers ?? []).length > 0 && (
         <div className="umk">
           {(u.markers ?? []).slice(0, 3).map((m) => (
@@ -147,6 +172,8 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
   const [fx, setFx] = useState("");
   const [trig, setTrig] = useState(false);
   const [mkName, setMkName] = useState("");
+  const { catalog } = useCatalog();
+  const [tokenOpen, setTokenOpen] = useState(false);
   const [peek, setPeek] = useState<string | null>(null);
   const [seenReveal, setSeenReveal] = useState(0);
   const flip = view === 1;
@@ -167,7 +194,7 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
       let ok = false;
       if (mode.t === "attach") ok = !!unitAt(game, c, r);
       else {
-        const a: Action = mode.t === "place" ? { t: "place", uid: mode.uid, col: c, row: r, facing: pf, how: mode.how } : { t: "moveUnit", uid: mode.uid, col: c, row: r };
+        const a: Action = mode.t === "place" ? { t: "place", uid: mode.uid, col: c, row: r, facing: pf, how: mode.how } : mode.t === "placeToken" ? { t: "placeToken", uid: mode.uid, col: c, row: r, facing: pf } : { t: "moveUnit", uid: mode.uid, col: c, row: r };
         ok = !applyAction(game, a).error;
       }
       if (ok) s.add(`${c},${r}`);
@@ -182,9 +209,15 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
 
   const clickCell = (c: number, r: number) => {
     const u = unitAt(game, c, r);
+    if (mode?.t === "placeToken" && !u) { if (act({ t: "placeToken", uid: mode.uid, col: c, row: r, facing: pf })) { setMode(null); setSel(null); } return; }
     if (mode?.t === "place" && !u) { if (decl("place", `Posicionar ${defOf(game, mode.uid).name}`, game.owner[mode.uid], { t: "place", uid: mode.uid, col: c, row: r, facing: pf, how: mode.how })) { setMode(null); setSel(null); } return; }
     if (mode?.t === "move" && !u) { if (decl("moveUnit", `Mover ${defOf(game, mode.uid).name}`, game.owner[mode.uid], { t: "moveUnit", uid: mode.uid, col: c, row: r })) setMode(null); return; }
-    if (mode?.t === "attach" && u) { if (decl("attach", `Vincular ${defOf(game, mode.uid).name} a ${defOf(game, u.uid).name}`, game.owner[mode.uid], { t: "attach", relic: mode.uid, unit: u.uid })) { setMode(null); setSel(null); } return; }
+    if (mode?.t === "attach" && u) {
+      const ok = game.tokens?.[mode.uid] ? act({ t: "attach", relic: mode.uid, unit: u.uid }) // ficha: efeito já resolvido, vincula direto
+        : decl("attach", `Vincular ${defOf(game, mode.uid).name} a ${defOf(game, u.uid).name}`, game.owner[mode.uid], { t: "attach", relic: mode.uid, unit: u.uid });
+      if (ok) { setMode(null); setSel(null); }
+      return;
+    }
     setMode(null);
     setSel(u ? u.uid : null);
   };
@@ -221,6 +254,7 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
     },
     revealTop: () => { act({ t: "revealTop", seat: view }); },
     revealHand: () => { act({ t: "revealHand", seat: view }); },
+    token: () => setTokenOpen(true),
   };
   const nextLabel = game.phase === "end" ? "próximo turno" : PHASE_LABEL[PHASES[PHASES.indexOf(game.phase) + 1]];
   const top = game.stack[game.stack.length - 1];
@@ -232,6 +266,7 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
   const stackUI = (
     <div className="panel">
       <div className="stackhead"><b>Pilha</b><span className="hint">Prioridade: {label(prio)}{game.resolving ? " · resolvendo" : ""}</span></div>
+      {game.phase === "battleDamage" && <p className="hint">Etapa de dano: só podem ser ativadas Habilidades que causam dano e Habilidades desencadeadas.</p>}
       {game.stack.length === 0
         ? <p className="hint">Vazia: só quem tem a prioridade pode agir.</p>
         : <ol className="stack">{[...game.stack].reverse().map((it, i) => <li key={it.id} className={i === 0 ? "top" : ""}><b>{label(it.owner)}</b>: {it.text}</li>)}</ol>}
@@ -294,7 +329,11 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
         <div className="turnbar">
           <span>Turno <b>{game.turn}</b> · vez de {label(game.active)}</span>
           <button className="btn" onClick={() => decl("phase", `Avançar: ${nextLabel}`, mySeat, { t: "advance" })}>Avançar fase</button>
-          {game.phase === "draw" && (fixedSeat === undefined || fixedSeat === game.active) && <button className="who" onClick={() => act({ t: "draw", seat: game.active })}>Comprar (etapa de compra)</button>}
+          {game.phase === "draw" && ([0, 1] as Seat[]).map((s) => {
+            if ((game.drawn ?? [-1, -1])[s] === game.turn) return <span key={s} className="hint">{label(s)} já comprou</span>;
+            if (fixedSeat !== undefined && s !== fixedSeat) return <span key={s} className="hint">Aguardando {label(s)} comprar</span>;
+            return <button key={s} className="who" onClick={() => act({ t: "drawStep", seat: s })}>Comprar: {label(s)}</button>;
+          })}
           {game.free && <button className="who" onClick={() => act({ t: "nextTurn" })}>Próximo turno</button>}
           {rv && rv.id === seenReveal && <button className="who" onClick={() => setSeenReveal(0)}>Última revelação</button>}
           <label className="chk"><input type="checkbox" checked={game.free} onChange={(e) => act({ t: "free", on: e.target.checked })} /> Modo livre (ignora limites de movimento)</label>
@@ -323,6 +362,18 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
             ))}
           </div>
         </div>
+        {(game.staged ?? []).length > 0 && (
+          <div className="panel staged">
+            <b>Fichas aguardando um lugar</b>
+            <div className="hand">
+              {(game.staged ?? []).map((uid) => (
+                <button key={uid} className={`handcard ${sel === uid ? "sel" : ""}`} onClick={() => { setSel(uid); setMode(null); setPf(game.owner[uid] === 0 ? "N" : "S"); }}>
+                  <CardView card={defOf(game, uid)} token />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <Bar game={game} seat={view} mine act={act} open={open} name={label(view)} tools={tools} />
         <h3 className="hl3">Mão de {label(view)}</h3>
         <div className="hand">
@@ -348,7 +399,7 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
         )}
         {sel && selLoc && selDef ? (
           <div className="selbox">
-            <div className="selcard"><CardView card={selDef} /></div>
+            <div className="selcard"><CardView card={selDef} token={!!game.tokens?.[sel]} /></div>
             <p className="hint">{CAT[selDef.category].label}, {WHERE[selLoc.z]}</p>
             {selDef.effect && <p className="fxfull">{selDef.effect}</p>}
 
@@ -392,10 +443,10 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
                   </div>
                   {u.relics.length > 0 && (
                     <>
-                      <p className="hint">Relíquias vinculadas:</p>
+                      <p className="hint">Relíquias vinculadas (use Ver carta para reler o efeito):</p>
                       <ul className="rl">
                         {u.relics.map((rid) => (
-                          <li key={rid}>{defOf(game, rid).name} <button className="who" onClick={() => act({ t: "detach", relic: rid })}>Desvincular</button></li>
+                          <li key={rid}>{defOf(game, rid).name}{game.tokens?.[rid] ? " (ficha)" : ""} <button className="who" onClick={() => setSel(rid)}>Ver carta</button> <button className="who" onClick={() => act({ t: "detach", relic: rid })}>Desvincular</button></li>
                         ))}
                       </ul>
                     </>
@@ -403,6 +454,33 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
                 </>
               );
             })()}
+
+            {selLoc.z === "relic" && (
+              <div className="row">
+                <button className="btn" onClick={() => act({ t: "detach", relic: sel })}>{game.tokens?.[sel] ? "Desvincular (a ficha desaparece)" : "Desvincular (volta à mão)"}</button>
+                <button className="who" onClick={() => setSel(selLoc.unit.uid)}>Ver a Unidade</button>
+              </div>
+            )}
+
+            {selLoc.z === "staged" && (
+              <>
+                {isUnitLike(selDef) && (
+                  <>
+                    <p className="hint">Orientação inicial:</p>
+                    <Facing value={pf} flip={flip} onPick={setPf} />
+                    <button className="btn" onClick={() => { setMode({ t: "placeToken", uid: sel }); setMsg(null); }}>Posicionar a ficha (qualquer casa livre)</button>
+                  </>
+                )}
+                {selDef.category === "field" && (
+                  <div className="row">
+                    <button className="btn" onClick={() => act({ t: "field", uid: sel, flipped: false }) && setSel(null)}>Colocar no Campo</button>
+                    <button className="who" onClick={() => act({ t: "field", uid: sel, flipped: true }) && setSel(null)}>Colocar girado (180°)</button>
+                  </div>
+                )}
+                {selDef.category === "relic" && <button className="btn" onClick={() => { setMode({ t: "attach", uid: sel }); setMsg(null); }}>Vincular a uma Unidade ou Protagonista</button>}
+                <button className="who" onClick={() => act({ t: "discardToken", uid: sel }) && setSel(null)}>Descartar a ficha</button>
+              </>
+            )}
 
             {selLoc.z === "hand" && (
               <>
@@ -428,8 +506,10 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
               </>
             )}
 
-            {(selLoc.z === "unit" || selLoc.z === "field" || selLoc.z === "hand") && (
-              <MoveTo uid={sel} exclude={selLoc.z === "hand" ? "hand" : undefined} act={act} after={() => setSel(null)} />
+            {(selLoc.z === "unit" || selLoc.z === "field" || selLoc.z === "hand" || selLoc.z === "relic") && (
+              game.tokens?.[sel]
+                ? <button className="who" onClick={() => act({ t: "move", uid: sel, to: "grave" }) && setSel(null)}>Remover a ficha (ela desaparece)</button>
+                : <MoveTo uid={sel} exclude={selLoc.z === "hand" ? "hand" : undefined} act={act} after={() => setSel(null)} />
             )}
           </div>
         ) : <p className="hint">Clique em uma carta da mão ou do tabuleiro para ver as ações.</p>}
@@ -438,6 +518,19 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
         <ol className="log">{game.log.slice(0, 14).map((l, i) => <li key={i}>{l}</li>)}</ol>
       </aside>
 
+      {tokenOpen && (
+        <TokenModal
+          cards={catalog?.cards ?? []}
+          onClose={() => setTokenOpen(false)}
+          onPick={(c) => {
+            const uid = `t${game.nextId}`;
+            if (act({ t: "token", seat: view, def: structuredClone(c) })) {
+              setTokenOpen(false); setSel(uid); setPf(view === 0 ? "N" : "S");
+              if (isUnitLike(c)) setMode({ t: "placeToken", uid });
+            }
+          }}
+        />
+      )}
       {peek && (
         <div className="overlay" onClick={() => setPeek(null)} role="dialog" aria-modal="true" aria-label="Carta do topo">
           <div className="big" onClick={(e) => e.stopPropagation()}>
@@ -470,7 +563,7 @@ function Setup({ onStart }: { onStart: (g: Game) => void }) {
   const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const options = useMemo(() => {
     const test: Record<string, number> = {};
-    for (const c of cards) test[c.id] = c.category === "protagonist" ? 1 : 4;
+    for (const c of cards) test[c.id] = c.category === "protagonist" ? 1 : 3;
     const list = [{ key: "teste", label: `Teste: biblioteca inteira (${deckTotal(test)} cartas)`, cards: test }];
     for (const d of loadDecks()) if (Object.keys(d.cards).every((id) => byId.has(id))) list.push({ key: d.id, label: `${d.name} (${deckTotal(d.cards)} cartas)`, cards: d.cards });
     return list;

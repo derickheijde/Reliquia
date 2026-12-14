@@ -64,9 +64,13 @@ export interface Game {
   exhausted: Seat[]; // jogadores que tentaram comprar sem cartas
   combat: Combat;
   reveal?: { id: number; seat: Seat; what: "top" | "card" | "hand"; uids: string[] }; // última revelação, visível aos dois
+  tokens: Record<string, { cardId: string; owner: Seat }>; // fichas: cópias que desaparecem ao sair do campo
+  xdefs: Record<string, Card>; // dados de cartas de fichas que não estavam nos decks
+  staged: string[]; // fichas criadas que ainda não têm lugar no campo
+  drawn: [number, number]; // turno em que cada jogador comprou na Etapa de compra
 }
 export const priorityOf = (g: Game): Seat => (g.stack.length ? g.priority : initialPriority(g.phase, g.active));
-export type Loc = { z: "hand" | "deck" | "grave" | "exile" | "field"; seat: Seat } | { z: "unit" | "relic"; unit: Unit };
+export type Loc = { z: "hand" | "deck" | "grave" | "exile" | "field" | "staged"; seat: Seat } | { z: "unit" | "relic"; unit: Unit };
 export type Action =
   | { t: "draw"; seat: Seat }
   | { t: "shuffle"; seat: Seat }
@@ -81,6 +85,10 @@ export type Action =
   | { t: "detach"; relic: string }
   | { t: "nextTurn" }
   | { t: "free"; on: boolean }
+  | { t: "token"; seat: Seat; def: Card }
+  | { t: "placeToken"; uid: string; col: number; row: number; facing: Dir }
+  | { t: "discardToken"; uid: string }
+  | { t: "drawStep"; seat: Seat }
   | { t: "peekTop"; seat: Seat }
   | { t: "revealTop"; seat: Seat }
   | { t: "revealCard"; uid: string }
@@ -120,18 +128,27 @@ export function newGame(decks: [Record<string, number>, Record<string, number>],
     const hand = uids.splice(0, START_HAND);
     return { life: START_LIFE, deck: uids, hand, grave: [], exile: [], field: null, placedTurn: -1 } as PlayerState;
   }) as [PlayerState, PlayerState];
-  return { defs, inst, owner, players, units: [], turn: 1, active: 0, revealed: [], free: false, phase: "draw", priority: 0, stack: [], passes: 0, resolving: false, nextId: 1, exhausted: [], combat: { choices: {}, pending: null }, log: ["Partida iniciada. Cada jogador comprou 5 cartas."] };
+  return { defs, inst, owner, players, units: [], turn: 1, active: 0, revealed: [], free: false, phase: "draw", priority: 0, stack: [], passes: 0, resolving: false, nextId: 1, exhausted: [], combat: { choices: {}, pending: null }, tokens: {}, xdefs: {}, staged: [], drawn: [-1, -1], log: ["Partida iniciada. Cada jogador comprou 5 cartas."] };
 }
 
 /** Parte fixa (cartas congeladas) e parte que muda a cada ação; só a segunda trafega a cada jogada. */
 export type Init = Pick<Game, "defs" | "inst" | "owner">;
 export type Dyn = Omit<Game, keyof Init>;
+function without<T>(o: Record<string, T>, skip: Record<string, unknown>): Record<string, T> {
+  return Object.fromEntries(Object.entries(o).filter(([k]) => !(k in skip)));
+}
 export const splitGame = (g: Game): { init: Init; dyn: Dyn } => {
   const { defs, inst, owner, ...dyn } = g;
-  return { init: { defs, inst, owner }, dyn };
+  // fichas e cartas de fichas vão no estado que muda (dyn); a parte fixa só tem o que existia no início
+  return { init: { defs: without(defs, g.xdefs ?? {}), inst: without(inst, g.tokens ?? {}), owner: without(owner, g.tokens ?? {}) }, dyn };
 };
-const DEF = { phase: "draw", priority: 0, stack: [], passes: 0, resolving: false, nextId: 1, exhausted: [], combat: { choices: {}, pending: null } };
-export const joinGame = (init: Init, dyn: Dyn): Game => ({ ...DEF, ...init, ...dyn }) as Game;
+const DEF = { phase: "draw", priority: 0, stack: [], passes: 0, resolving: false, nextId: 1, exhausted: [], combat: { choices: {}, pending: null }, tokens: {}, xdefs: {}, staged: [], drawn: [-1, -1] };
+export const joinGame = (init: Init, dyn: Dyn): Game => {
+  const d = { ...DEF, ...dyn } as Dyn;
+  const inst = { ...init.inst }, owner = { ...init.owner };
+  for (const [uid, t] of Object.entries(d.tokens)) { inst[uid] = t.cardId; owner[uid] = t.owner; }
+  return { ...d, defs: { ...init.defs, ...d.xdefs }, inst, owner } as Game;
+};
 
 export const unitAt = (g: Game, c: number, r: number) => g.units.find((u) => u.col === c && u.row === r);
 export const defOf = (g: Game, uid: string) => g.defs[g.inst[uid]];
@@ -142,6 +159,7 @@ export function locate(g: Game, uid: string): Loc | null {
     for (const z of ["hand", "deck", "grave", "exile"] as const) if (p[z].includes(uid)) return { z, seat: s };
     if (p.field?.uid === uid) return { z: "field", seat: s };
   }
+  if (g.staged?.includes(uid)) return { z: "staged", seat: g.owner[uid] };
   for (const u of g.units) {
     if (u.uid === uid) return { z: "unit", unit: u };
     if (u.relics.includes(uid)) return { z: "relic", unit: u };
@@ -150,7 +168,8 @@ export function locate(g: Game, uid: string): Loc | null {
 }
 
 function removeUid(g: Game, uid: string, loc: Loc) {
-  if (loc.z === "unit") g.units = g.units.filter((u) => u.uid !== uid);
+  if (loc.z === "staged") g.staged = g.staged.filter((x) => x !== uid);
+  else if (loc.z === "unit") g.units = g.units.filter((u) => u.uid !== uid);
   else if (loc.z === "relic") { const u = g.units.find((x) => x.uid === loc.unit.uid); if (u) u.relics = u.relics.filter((r) => r !== uid); }
   else if (loc.z === "field") g.players[loc.seat].field = null;
   else {
@@ -229,6 +248,8 @@ export function applyAction(prev: Game, a: Action): Result {
   const fail = (error: string): Result => ({ g: prev, error });
   const nm = (uid: string) => defOf(g, uid)?.name ?? "Carta";
   const who = (s: Seat) => `Jogador ${s + 1}`;
+  const isToken = (uid: string) => !!g.tokens?.[uid];
+  const toGrave = (uid: string) => { if (!isToken(uid)) g.players[g.owner[uid]].grave.push(uid); }; // ficha não vai ao cemitério
   const log = (t: string) => { g.log.unshift(`T${g.turn}: ${t}`); g.log.length = Math.min(g.log.length, 60); };
 
   switch (a.t) {
@@ -251,8 +272,9 @@ export function applyAction(prev: Game, a: Action): Result {
       const loc = locate(g, a.uid);
       if (!loc) return fail("Carta não encontrada.");
       if (loc.z === "unit")
-        for (const rid of loc.unit.relics) { g.players[g.owner[rid]].grave.push(rid); log(`${nm(rid)} foi para o cemitério junto com ${nm(a.uid)}.`); }
+        for (const rid of loc.unit.relics) { toGrave(rid); log(`${nm(rid)} ${isToken(rid) ? "desapareceu" : "foi para o cemitério"} junto com ${nm(a.uid)}.`); }
       removeUid(g, a.uid, loc);
+      if (isToken(a.uid)) { g.revealed = g.revealed.filter((x) => x !== a.uid); log(`A ficha ${nm(a.uid)} saiu do campo e desapareceu.`); return { g }; }
       const p = g.players[g.owner[a.uid]];
       if (a.to === "hand") p.hand.push(a.uid);
       else if (a.to === "deckTop") p.deck.unshift(a.uid);
@@ -321,7 +343,7 @@ export function applyAction(prev: Game, a: Action): Result {
       return { g };
     case "field": {
       const loc = locate(g, a.uid);
-      if (!loc || loc.z !== "hand") return fail("A carta precisa estar na mão.");
+      if (!loc || (loc.z !== "hand" && loc.z !== "staged")) return fail("A carta precisa estar na mão (ou ser uma ficha aguardando).");
       if (defOf(g, a.uid)?.category !== "field") return fail("Esta carta não é um Campo.");
       const seat = g.owner[a.uid];
       if (g.players[seat].field) return fail("Remova o Campo atual antes de colocar outro.");
@@ -333,7 +355,7 @@ export function applyAction(prev: Game, a: Action): Result {
     }
     case "attach": {
       const loc = locate(g, a.relic), u = g.units.find((x) => x.uid === a.unit);
-      if (!loc || loc.z !== "hand") return fail("A Relíquia precisa estar na mão.");
+      if (!loc || (loc.z !== "hand" && loc.z !== "staged")) return fail("A Relíquia precisa estar na mão (ou ser uma ficha aguardando).");
       if (defOf(g, a.relic)?.category !== "relic") return fail("Esta carta não é uma Relíquia.");
       if (!u) return fail("Escolha uma Unidade no campo.");
       removeUid(g, a.relic, loc);
@@ -346,6 +368,7 @@ export function applyAction(prev: Game, a: Action): Result {
       const loc = locate(g, a.relic);
       if (!loc || loc.z !== "relic") return fail("Relíquia não vinculada.");
       removeUid(g, a.relic, loc);
+      if (isToken(a.relic)) { log(`A ficha ${nm(a.relic)} foi desvinculada e desapareceu.`); return { g }; }
       g.players[g.owner[a.relic]].hand.push(a.relic);
       g.revealed.push(a.relic); // volta à mão revelada ao oponente
       log(`${nm(a.relic)} foi desvinculada e voltou à mão (revelada).`);
@@ -393,6 +416,7 @@ export function applyAction(prev: Game, a: Action): Result {
       return { g };
     }
     case "advance": {
+      if (!g.free && g.phase === "draw" && ((g.drawn?.[0] ?? -1) !== g.turn || (g.drawn?.[1] ?? -1) !== g.turn)) return fail("Na Etapa de compra os dois jogadores precisam comprar uma carta.");
       if (!g.free && g.phase === "battleResolve" && g.combat.pending) return fail("Há danos calculados que ainda não foram aplicados. Aplique-os antes de sair desta etapa.");
       const i = PHASES.indexOf(g.phase);
       if (i === PHASES.length - 1) { newTurn(g); log(`Começou o turno ${g.turn} (vez do Jogador ${g.active + 1}).`); }
@@ -422,11 +446,49 @@ export function applyAction(prev: Game, a: Action): Result {
       const dead = g.units.filter((u) => u.hp <= 0);
       if (!dead.length) return fail("Nenhuma Unidade está com 0 de saúde.");
       for (const u of dead) {
-        for (const rid of u.relics) g.players[g.owner[rid]].grave.push(rid);
-        g.players[u.owner].grave.push(u.uid);
+        for (const rid of u.relics) toGrave(rid);
+        toGrave(u.uid);
       }
       g.units = g.units.filter((u) => u.hp > 0);
       log(`Destruídas: ${dead.map((u) => nm(u.uid)).join(", ")}.`);
+      return { g };
+    }
+    case "token": {
+      const def = a.def;
+      if (!def || typeof def.id !== "string" || !def.category) return fail("Escolha uma carta para copiar.");
+      if (def.category === "ability") return fail("Não existe ficha de Habilidade.");
+      const uid = `t${g.nextId++}`;
+      if (!g.defs[def.id]) { g.defs[def.id] = def; g.xdefs[def.id] = def; }
+      g.inst[uid] = def.id; g.owner[uid] = a.seat; g.tokens[uid] = { cardId: def.id, owner: a.seat };
+      g.staged.push(uid);
+      log(`${who(a.seat)} criou uma ficha de ${def.name}.`);
+      return { g };
+    }
+    case "placeToken": {
+      const loc = locate(g, a.uid);
+      if (!loc || loc.z !== "staged") return fail("Esta ficha não está aguardando um lugar.");
+      const d = defOf(g, a.uid);
+      if (!isUnitLike(d)) return fail("Só fichas de Unidade ou Protagonista vão ao tabuleiro.");
+      if (!inBounds(a.col, a.row) || unitAt(g, a.col, a.row)) return fail("Escolha uma casa livre do tabuleiro.");
+      removeUid(g, a.uid, loc);
+      g.units.push({ uid: a.uid, owner: g.owner[a.uid], col: a.col, row: a.row, facing: a.facing, atk: d.attack ?? 0, hp: d.health ?? 0, enteredTurn: g.turn, movedTurn: -1, rotatedTurn: -1, relics: [], markers: [] });
+      log(`A ficha ${nm(a.uid)} entrou no campo.`);
+      return { g };
+    }
+    case "discardToken": {
+      const loc = locate(g, a.uid);
+      if (!loc || loc.z !== "staged") return fail("Esta ficha não está aguardando.");
+      removeUid(g, a.uid, loc);
+      log(`A ficha ${nm(a.uid)} foi descartada.`);
+      return { g };
+    }
+    case "drawStep": {
+      if (!g.free && g.phase !== "draw") return fail("A compra obrigatória acontece na Etapa de compra.");
+      if (!g.free && g.drawn[a.seat] === g.turn) return fail("Este jogador já comprou nesta Etapa de compra.");
+      const r = applyAction(g, { t: "draw", seat: a.seat });
+      Object.assign(g, r.g);
+      g.drawn = [...g.drawn] as [number, number];
+      g.drawn[a.seat] = g.turn;
       return { g };
     }
     case "peekTop": // só registra no histórico que olhou; a carta não é mostrada ao oponente

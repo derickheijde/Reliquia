@@ -147,7 +147,7 @@ export default function Admin() {
           </label>
           <label>Efeito<textarea rows={4} maxLength={800} value={draft.effect} onChange={(e) => set({ effect: e.target.value })} /></label>
           {draft.category !== "protagonist" && (
-            <label className="chk"><input type="checkbox" checked={!!draft.unlimited} onChange={(e) => set({ unlimited: e.target.checked })} /> Permitir mais de 4 cópias no baralho (quantas o jogador quiser)</label>
+            <label className="chk"><input type="checkbox" checked={!!draft.unlimited} onChange={(e) => set({ unlimited: e.target.checked })} /> Permitir mais de 3 cópias no baralho (quantas o jogador quiser)</label>
           )}
           {isUnitLike(draft) && (
             <>

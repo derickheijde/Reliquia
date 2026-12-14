@@ -239,3 +239,8 @@ a.who { text-decoration: none; display: inline-block; }
 .hero-back { width: min(100%, 300px); border-radius: 12px; box-shadow: 0 20px 50px rgba(0,0,0,.55); transform: rotate(4deg); }
 .brand img { border-radius: 7px; }
 @media (max-width: 760px) { .hero-back { width: 190px; } }
+
+/* Fichas */
+.rc-token { font-size: 190px; font-family: inherit; fill: rgba(255,255,255,.34); stroke: rgba(0,0,0,.4); stroke-width: 5; paint-order: stroke; letter-spacing: 10px; }
+.utk { position: absolute; left: 50%; bottom: 1px; transform: translateX(-50%); font-size: .5rem; letter-spacing: .05em; background: rgba(0,0,0,.7); color: #fff; border-radius: 3px; padding: 0 3px; pointer-events: none; }
+.staged .hand { padding-top: .2rem; }

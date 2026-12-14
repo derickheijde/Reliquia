@@ -48,6 +48,8 @@ const BEVEL_Y = [15, 80, 600, 725, 1179];
 // placa em forma de estrela de 8 pontas (quadrado + losango) atrás da estrela de setas
 const PLATE = [[0, -60], [18, -42], [42, -42], [42, -18], [60, 0], [42, 18], [42, 42], [18, 42], [0, 60], [-18, 42], [-42, 42], [-42, 18], [-60, 0], [-42, -18], [-42, -42], [-18, -42]]
   .map(([x, y]) => `${CX + x},${CY + y}`).join(" ");
+/** Facetas escuras de cada ponta da estrela, que recebem o azul (medidas no desenho do layout). */
+const KITES: Record<Dir, string> = {"N": "416,634 415,635 415,660 416,661 423,646 421,641", "NW": "392,640 391,641 412,661 413,660 407,646 400,642 396,642", "NE": "438,640 418,660 419,662 424,661 436,655 438,645 439,644 439,641", "W": "382,663 383,664 410,664 411,663 396,656 392,657", "E": "417,665 431,672 436,672 438,670 442,669 448,665 447,664 418,664", "SW": "411,666 406,667 396,672 394,674 392,683 390,686 391,688 412,667", "SE": "417,667 416,670 422,683 428,686 436,688 437,687 436,685", "S": "413,668 410,673 406,684 413,697 414,696 414,669"};
 const ICON = { melee: { w: 91, h: 95 }, ranged: { w: 95, h: 95 } } as const;
 const FX_SIZE = 25; // tamanho do texto de efeito no layout
 const fxSize = (k: number) => `calc(var(--u) * ${(FX_SIZE * k).toFixed(2)})`;
@@ -70,7 +72,7 @@ function FieldArrow({ x, up, on }: { x: number; up: boolean; on: boolean }) {
   return <path d={d} fill="#ecebf0" stroke="#1a1a1a" strokeWidth="3" strokeLinejoin="round" opacity={on ? 0.95 : 0.2} />;
 }
 
-export default function CardView({ card, imageSrc }: { card: Card; imageSrc?: string }) {
+export default function CardView({ card, imageSrc, token }: { card: Card; imageSrc?: string; token?: boolean }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const m = CAT[card.category];
   const src = imageSrc ?? card.imageUrl;
@@ -103,42 +105,43 @@ export default function CardView({ card, imageSrc }: { card: Card; imageSrc?: st
   }, [name, card.effect, card.attack, card.health, unit]);
 
   const icon = unit && card.range ? ICON[card.range] : null;
-  const label = `${m.label}: ${name}${card.subtypes?.length ? ` (${card.subtypes.join(", ")})` : ""}`;
+  const label = `${token ? "Ficha de " : ""}${m.label}: ${name}${card.subtypes?.length ? ` (${card.subtypes.join(", ")})` : ""}`;
   return (
     <div className="cw">
       <article className="rcard" role="img" aria-label={label}>
         <svg className="rc-svg" viewBox="0 0 830 1199" aria-hidden="true">
-          {unit && (
-            <defs>
-              <clipPath id={`${uid}a`}>{(card.attackArrows ?? []).map((d) => <polygon key={d} points={wedge(d)} />)}</clipPath>
-              <clipPath id={`${uid}p`}>{(card.placeArrows ?? []).map((d) => <polygon key={d} points={wedge(d)} />)}</clipPath>
-            </defs>
-          )}
+          <defs>
+            <clipPath id={`${uid}a`}>{(card.attackArrows ?? []).map((d) => <polygon key={d} points={wedge(d)} />)}</clipPath>
+            <linearGradient id={`${uid}b`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#3344ff" /><stop offset=".55" stopColor="#0a0ad6" /><stop offset="1" stopColor="#00007a" /></linearGradient>
+            <linearGradient id={`${uid}n`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#ffffff" /><stop offset="1" stopColor="#b1b0bb" /></linearGradient>
+            <filter id={`${uid}s`} x="-25%" y="-25%" width="150%" height="150%"><feDropShadow dx="0" dy="3" stdDeviation="2.6" floodColor="#000" floodOpacity=".75" /></filter>
+          </defs>
           <image href={`/cards/frame-${card.category}.webp`} width="830" height="1199" />
           {src && <image href={src} x="20" y="85" width="790" height="515" preserveAspectRatio="xMidYMid slice" />}
           {BEVEL_Y.map((y) => BEVEL[card.category].map((c, i) => <rect key={`${y}-${i}`} x={y === 15 || y === 1179 ? 15 : 20} y={y + i} width={y === 15 || y === 1179 ? 800 : 790} height="1" fill={c} />))}
           <polygon points={PLATE} fill="rgba(0,0,0,.38)" stroke="rgba(255,255,255,.16)" strokeWidth="1.5" />
-          <image href="/cards/star-base.png" x="315" y="565" width="200" height="200" opacity=".86" />
+          <image href="/cards/star-base.png" x="315" y="565" width="200" height="200" opacity=".9" filter={`url(#${uid}s)`} />
           {unit && (
             <>
-              <image href="/cards/star-place.png" x="315" y="565" width="200" height="200" clipPath={`url(#${uid}p)`} style={{ mixBlendMode: "multiply" }} />
-              <image href="/cards/star-atk.png" x="315" y="565" width="200" height="200" clipPath={`url(#${uid}a)`} />
-              {icon && card.range && <image href={`/cards/icon-${card.range}.png`} x={618 - icon.w / 2} y={666 - icon.h / 2} width={icon.w} height={icon.h} />}
+              {(card.placeArrows ?? []).map((d) => <polygon key={d} points={KITES[d]} fill={`url(#${uid}b)`} stroke="#00004a" strokeWidth="1.2" strokeLinejoin="round" />)}
+              <g filter={`url(#${uid}s)`}><image href="/cards/star-atk.png" x="315" y="565" width="200" height="200" clipPath={`url(#${uid}a)`} /></g>
+              {icon && card.range && <image href={`/cards/icon-${card.range}.png`} x={618 - icon.w / 2} y={666 - icon.h / 2} width={icon.w} height={icon.h} filter={`url(#${uid}s)`} />}
             </>
           )}
           {card.category === "field" && (
             <>
-              <FieldArrow x={150} up on={!!card.arrows?.up} />
-              <FieldArrow x={275} up={false} on={!!card.arrows?.down} />
+              <g filter={`url(#${uid}s)`}><FieldArrow x={150} up on={!!card.arrows?.up} /></g>
+              <g filter={`url(#${uid}s)`}><FieldArrow x={275} up={false} on={!!card.arrows?.down} /></g>
             </>
           )}
           <text ref={nameRef} x="26" y="63" fontSize="40" className="rc-name">{name}</text>
           {unit && (
             <>
-              <text ref={atkRef} x="77" y="702" fontSize="93" textAnchor="middle" className="rc-num">{card.attack ?? 0}</text>
-              <text ref={hpRef} x="286" y="702" fontSize="93" textAnchor="middle" className="rc-num">{card.health ?? 0}</text>
+              <text ref={atkRef} x="77" y="702" fontSize="93" textAnchor="middle" className="rc-num" style={{ fill: `url(#${uid}n)`, textShadow: "none" }} filter={`url(#${uid}s)`}>{card.attack ?? 0}</text>
+              <text ref={hpRef} x="286" y="702" fontSize="93" textAnchor="middle" className="rc-num" style={{ fill: `url(#${uid}n)`, textShadow: "none" }} filter={`url(#${uid}s)`}>{card.health ?? 0}</text>
             </>
           )}
+          {token && <text x="415" y="395" textAnchor="middle" transform="rotate(-24 415 395)" className="rc-token">FICHA</text>}
           <text x="25" y="1170" className="rc-foot">{EDITION}</text>
           <text x="805" y="1170" textAnchor="end" className="rc-foot">{card.serial.replace(/-/g, "_")}</text>
         </svg>
