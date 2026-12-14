@@ -244,3 +244,18 @@ a.who { text-decoration: none; display: inline-block; }
 .rc-token { font-size: 190px; font-family: inherit; fill: rgba(255,255,255,.34); stroke: rgba(0,0,0,.4); stroke-width: 5; paint-order: stroke; letter-spacing: 10px; }
 .utk { position: absolute; left: 50%; bottom: 1px; transform: translateX(-50%); font-size: .5rem; letter-spacing: .05em; background: rgba(0,0,0,.7); color: #fff; border-radius: 3px; padding: 0 3px; pointer-events: none; }
 .staged .hand { padding-top: .2rem; }
+
+/* Pilha visual e Habilidade em uso */
+.chain { display: flex; align-items: center; gap: .45rem; overflow-x: auto; padding: .6rem .3rem .3rem; }
+.chain-arrow { flex: none; font-size: 1.8rem; line-height: 1; color: var(--gold); }
+.link { position: relative; flex: none; width: 112px; display: grid; gap: .2rem; border: 2px solid var(--line); border-radius: 8px; padding: .3rem; background: rgba(255,255,255,.04); }
+.link.top { border-color: var(--gold); }
+.link.now { box-shadow: 0 0 0 3px rgba(217,169,78,.55), 0 0 18px rgba(217,169,78,.5); }
+.lk-n { position: absolute; top: -9px; left: -9px; z-index: 2; width: 1.5rem; height: 1.5rem; display: grid; place-items: center; border-radius: 999px; background: var(--gold); color: #1b1608; font-weight: 700; font-size: .85rem; }
+.lk-who { font-size: .8rem; }
+.lk-text { min-height: 4.5rem; display: grid; place-items: center; text-align: center; font-size: .8rem; background: rgba(0,0,0,.25); border-radius: 6px; padding: .3rem; }
+.lk-act { font-size: .7rem; color: var(--muted); }
+.btn.big { font-size: 1.2rem; padding: .7rem 2rem; letter-spacing: .08em; }
+.handcard.onstack .rcard { outline: 3px solid #f0c04a; box-shadow: 0 0 16px rgba(240,192,74,.85); }
+.stk { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: var(--gold); color: #1b1608; font-size: .65rem; font-weight: 700; padding: 0 .5rem; border-radius: 4px; white-space: nowrap; }
+.lk-who { padding-left: .9rem; }

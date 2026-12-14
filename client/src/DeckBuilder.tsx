@@ -114,12 +114,11 @@ export default function DeckBuilder() {
               const n = cards[c.id] ?? 0;
               return (
                 <div key={c.id} className="tile">
-                  <CardView card={c} />
+                  <button className="cardbtn" onClick={() => setOpen(c)} aria-label={`Ampliar ${c.name}`}><CardView card={c} /></button>
                   <div className="qty">
                     <button className="qb" aria-label={`Remover uma cópia de ${c.name}`} disabled={n === 0} onClick={() => setQty(c.id, n - 1)}>−</button>
                     <span>{n}/{c.unlimited && c.category !== "protagonist" ? "∞" : maxCopies(c)}</span>
                     <button className="qb" aria-label={`Adicionar uma cópia de ${c.name}`} disabled={n >= capFor(c, cards)} onClick={() => setQty(c.id, n + 1)}>+</button>
-                    <button className="who" onClick={() => setOpen(c)}>Ampliar</button>
                   </div>
                 </div>
               );

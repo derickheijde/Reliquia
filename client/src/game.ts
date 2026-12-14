@@ -25,7 +25,7 @@ export const PHASE_LABEL: Record<Phase, string> = {
   main2A: "Fase Principal 2A", main2B: "Fase Principal 2B", end: "Final do turno",
 };
 export type StackKind = "place" | "moveUnit" | "rotate" | "field" | "attach" | "ability" | "effect" | "phase";
-export interface StackItem { id: number; owner: Seat; kind: StackKind; text: string; action?: Action }
+export interface StackItem { id: number; owner: Seat; kind: StackKind; text: string; action?: Action; card?: string } // card: Habilidade usada da mão
 export interface Combat { choices: Record<string, string>; pending: { unit: Record<string, number>; player: [number, number] } | null }
 const MAIN: Phase[] = ["main1A", "main1B", "main2A", "main2B"];
 const ABILITY_OK: Phase[] = [...MAIN, "standby", "battleStart", "battleDamage", "end"];
@@ -95,7 +95,7 @@ export type Action =
   | { t: "revealHand"; seat: Seat }
   | { t: "markerAdd"; uid: string; kind: MarkerKind; name?: string }
   | { t: "markerAdj"; uid: string; key: string; field: "n" | "atk" | "hp"; delta: number }
-  | { t: "declare"; seat: Seat; kind: StackKind; text: string; action?: Action; trigger?: boolean }
+  | { t: "declare"; seat: Seat; kind: StackKind; text: string; action?: Action; trigger?: boolean; card?: string }
   | { t: "pass"; seat: Seat }
   | { t: "resolveTop" }
   | { t: "advance" }
@@ -234,6 +234,16 @@ function calcDamage(g: Game): NonNullable<Combat["pending"]> {
     else player[Number(pick.slice(2))] += u.atk;
   }
   return { unit, player };
+}
+
+/** Carta ligada a um item da pilha (para mostrá-la na corrente). */
+export function stackCardUid(it: StackItem): string | undefined {
+  if (it.card) return it.card;
+  const a = it.action;
+  if (!a) return undefined;
+  if (a.t === "place" || a.t === "moveUnit" || a.t === "rotate" || a.t === "field") return a.uid;
+  if (a.t === "attach") return a.relic;
+  return undefined;
 }
 
 function newTurn(g: Game) {
@@ -388,8 +398,14 @@ export function applyAction(prev: Game, a: Action): Result {
         if (a.kind === "ability" ? !ABILITY_OK.includes(g.phase) : a.kind !== "effect" && a.kind !== "phase" && !MAIN.includes(g.phase))
           return fail(a.kind === "ability" ? "Habilidades não podem ser ativadas nesta etapa." : "Esta ação só pode ser feita nas Fases Principais.");
       }
+      if (a.card) {
+        const loc = locate(g, a.card);
+        if (a.kind !== "ability" || !loc || loc.z !== "hand" || g.owner[a.card] !== a.seat) return fail("A Habilidade precisa estar na sua mão.");
+        if (defOf(g, a.card)?.category !== "ability") return fail("Esta carta não é uma Habilidade.");
+        if (g.stack.some((i) => i.card === a.card)) return fail("Esta Habilidade já está na pilha.");
+      }
       if (a.action) { const r = applyAction(prev, a.action); if (r.error) return fail(r.error); }
-      g.stack.push({ id: g.nextId++, owner: a.seat, kind: a.kind, text: a.text, action: a.action });
+      g.stack.push({ id: g.nextId++, owner: a.seat, kind: a.kind, text: a.text, action: a.action, card: a.card });
       g.priority = a.trigger ? holder : other(a.seat);
       g.passes = 0;
       log(`${who(a.seat)} ${a.trigger ? "desencadeou" : "ativou"}: ${a.text}`);
@@ -412,6 +428,10 @@ export function applyAction(prev: Game, a: Action): Result {
         if (r.error) log(`Não foi possível aplicar "${it.text}": ${r.error}`);
         else { Object.assign(g, r.g); log(`Resolvido: ${it.text}`); }
       } else log(`Resolvido: ${it.text}`);
+      if (it.card) { // Habilidade usada da mão: depois de resolver, vai direto para o cemitério
+        const loc = locate(g, it.card);
+        if (loc && loc.z === "hand") { removeUid(g, it.card, loc); g.players[g.owner[it.card]].grave.push(it.card); log(`${nm(it.card)} foi para o cemitério.`); }
+      }
       if (!g.stack.length) { g.resolving = false; g.passes = 0; log("Pilha resolvida; a prioridade reiniciou."); }
       return { g };
     }

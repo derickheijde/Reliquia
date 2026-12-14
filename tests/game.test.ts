@@ -314,3 +314,35 @@ test("fichas: Campo, descartar, e carta que não estava nos decks", () => {
   assert.deepEqual(joinGame(init, dyn), g);
   assert.equal(joinGame(init, dyn).defs["rel-99"].name, "Relíquia Nova");
 });
+
+test("Habilidade da mão: fica marcada na pilha e, ao resolver, vai direto ao cemitério", () => {
+  let g = fresh();
+  const ab = give(g, 0, "hab-1");
+  const decl = (seat: Seat, card: string): Action => ({ t: "declare", seat, kind: "ability", text: "Ativar Habilidade: Raio", card });
+  bad(g, decl(1, ab), /prioridade|na sua mão/); // do oponente: sem prioridade
+  bad(g, { t: "declare", seat: 0, kind: "ability", text: "x", card: g.players[0].deck[0] }, /sua mão/); // fora da mão
+  bad(g, { t: "declare", seat: 0, kind: "ability", text: "x", card: give(g, 0, "uni-1") }, /não é uma Habilidade/);
+  g = run(g, decl(0, ab));
+  assert.equal(g.stack[0].card, ab); assert.ok(g.players[0].hand.includes(ab)); // continua na mão, marcada
+  g = run(g, { t: "pass", seat: 1 }); g = run(g, { t: "pass", seat: 0 });
+  g = run(g, { t: "resolveTop" });
+  assert.ok(g.players[0].grave.includes(ab) && !g.players[0].hand.includes(ab));
+});
+test("corrente: Chamado, Fogo, Chamado, Escudo resolvem de trás para frente e vão ao cemitério", () => {
+  let g = fresh();
+  const [c1, c2] = [give(g, 0, "hab-1"), give(g, 0, "hab-1")];
+  const fogo = give(g, 1, "hab-1");
+  const escudo = give(g, 1, "hab-1");
+  const d = (seat: Seat, card: string, text: string): Action => ({ t: "declare", seat, kind: "ability", text, card });
+  g = run(g, d(0, c1, "Chamado"));        // J1 ativa; prioridade passa ao J2
+  g = run(g, d(1, fogo, "FOGO!!!"));      // J2 responde; volta ao J1
+  g = run(g, d(0, c2, "Chamado 2"));
+  g = run(g, d(1, escudo, "Escudo"));
+  assert.deepEqual(g.stack.map((i) => i.text), ["Chamado", "FOGO!!!", "Chamado 2", "Escudo"]);
+  g = run(g, { t: "pass", seat: 0 }); g = run(g, { t: "pass", seat: 1 });
+  const ordem: string[] = [];
+  while (g.resolving) { ordem.push(g.stack[g.stack.length - 1].text); g = run(g, { t: "resolveTop" }); }
+  assert.deepEqual(ordem, ["Escudo", "Chamado 2", "FOGO!!!", "Chamado"]);
+  assert.equal(g.players[0].grave.length, 2); assert.equal(g.players[1].grave.length, 2);
+  assert.equal(g.stack.length, 0); assert.equal(g.resolving, false);
+});

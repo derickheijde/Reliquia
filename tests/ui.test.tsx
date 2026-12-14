@@ -84,3 +84,16 @@ test("fichas: marca FICHA na carta, lista de fichas aguardando e Relíquia vincu
   g = run(g, { t: "placeToken", uid: tu, col: 4, row: 2, facing: "N" });
   assert.match(render(g, 0), /utk/); // Unidade-ficha leva a etiqueta FICHA no tabuleiro
 });
+
+test("pilha visual: cartas na corrente, marca NA PILHA na mão e botão RESOLVER", () => {
+  let g = newGame([{ u: 8, r: 8, f: 8, p: 1, a: 8 }, { u: 8, r: 8, f: 8, p: 1, a: 8 }], defs);
+  g.phase = "main1A";
+  const ab = g.players[0].deck.find((x) => g.inst[x] === "a")!;
+  g.players[0].deck = g.players[0].deck.filter((x) => x !== ab); g.players[0].hand.push(ab);
+  g = run(g, { t: "declare", seat: 0, kind: "ability", text: "Ativar Habilidade: Raio", card: ab });
+  const html = render(g, 0);
+  assert.match(html, /NA PILHA/); assert.match(html, /class="link top/); assert.match(html, /Ativar Habilidade: Raio/);
+  assert.ok(!/RESOLVER/.test(html));
+  g = run(g, { t: "pass", seat: 1 }); g = run(g, { t: "pass", seat: 0 });
+  assert.match(render(g, 0), /RESOLVER/);
+});

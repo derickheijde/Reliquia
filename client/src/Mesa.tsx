@@ -5,7 +5,7 @@ import { MarkerIcon, MARKER_META, PRESET, markerLabel } from "./markers";
 import { useCatalog } from "./useCatalog";
 import { deckTotal, loadDecks } from "./deckStore";
 import { CAT, DIR_ANGLE, isUnitLike, matchCard, sortCards, type Card, type Dir } from "./cards";
-import { COLS, ROWS, DEST_LABEL, DIR_LIST, PHASES, PHASE_LABEL, applyAction, computeAttacks, defOf, locate, newGame, opposite, other, priorityOf, unitAt, type Action, type Dest, type StackKind, type Game, type Seat, type Unit } from "./game";
+import { COLS, ROWS, DEST_LABEL, DIR_LIST, PHASES, PHASE_LABEL, applyAction, computeAttacks, defOf, stackCardUid, locate, newGame, opposite, other, priorityOf, unitAt, type Action, type Dest, type StackKind, type Game, type Seat, type Unit } from "./game";
 
 const ARROW: Record<Dir, string> = { N: "↑", NE: "↗", E: "→", SE: "↘", S: "↓", SW: "↙", W: "←", NW: "↖" };
 const WHERE = { hand: "na mão", deck: "no deck", grave: "no cemitério", exile: "no exílio", field: "no espaço de Campo", unit: "no tabuleiro", relic: "vinculada a uma Unidade", staged: "ficha aguardando um lugar" } as const;
@@ -202,9 +202,9 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
     return s;
   }, [game, mode, pf]);
 
-  const decl = (kind: StackKind, text: string, seat: Seat, action?: Action, trigger?: boolean) => {
+  const decl = (kind: StackKind, text: string, seat: Seat, action?: Action, trigger?: boolean, card?: string) => {
     if (fixedSeat !== undefined && seat !== fixedSeat) { setMsg("Você só pode agir com as suas próprias cartas."); return false; }
-    return act({ t: "declare", seat, kind, text, action, trigger });
+    return act({ t: "declare", seat, kind, text, action, trigger, card });
   };
 
   const clickCell = (c: number, r: number) => {
@@ -246,6 +246,7 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
 
   const prio = priorityOf(game);
   const rv = game.reveal;
+  const onStack = new Set(game.stack.map(stackCardUid).filter((x): x is string => !!x)); // cartas da mão que estão na pilha
   const tools = {
     peek: () => {
       const top = game.players[view].deck[0];
@@ -267,13 +268,31 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
     <div className="panel">
       <div className="stackhead"><b>Pilha</b><span className="hint">Prioridade: {label(prio)}{game.resolving ? " · resolvendo" : ""}</span></div>
       {game.phase === "battleDamage" && <p className="hint">Etapa de dano: só podem ser ativadas Habilidades que causam dano e Habilidades desencadeadas.</p>}
-      {game.stack.length === 0
-        ? <p className="hint">Vazia: só quem tem a prioridade pode agir.</p>
-        : <ol className="stack">{[...game.stack].reverse().map((it, i) => <li key={it.id} className={i === 0 ? "top" : ""}><b>{label(it.owner)}</b>: {it.text}</li>)}</ol>}
+      {game.stack.length === 0 ? <p className="hint">Vazia: só quem tem a prioridade pode agir.</p> : (
+        <div className="chain" aria-label="Corrente da pilha">
+          {game.stack.map((it, i) => {
+            const cu = stackCardUid(it);
+            const c = cu ? defOf(game, cu) : undefined;
+            const isTop = i === game.stack.length - 1;
+            return (
+              <Fragment key={it.id}>
+                {i > 0 && <span className="chain-arrow" aria-hidden="true">›</span>}
+                <div className={`link ${isTop ? "top" : ""} ${isTop && game.resolving ? "now" : ""}`}>
+                  <span className="lk-n">{i + 1}</span>
+                  <b className="lk-who">{label(it.owner)}</b>
+                  {c ? <CardView card={c} token={!!game.tokens?.[cu!]} /> : <div className="lk-text">{it.text}</div>}
+                  {c && <span className="lk-act">{it.text}</span>}
+                </div>
+              </Fragment>
+            );
+          })}
+        </div>
+      )}
+      {game.stack.length > 1 && <p className="hint">A pilha resolve de trás para frente: o último da corrente (à direita) resolve primeiro.</p>}
       {game.resolving ? (
         <div className="row">
-          <button className="btn" onClick={() => act({ t: "resolveTop" })}>{top?.action ? "Resolver (aplica a ação)" : "Marcar como resolvida"}</button>
-          <span className="hint">Em efeitos de texto, aplique o resultado com as ferramentas da mesa antes de marcar.</span>
+          <button className="btn big" onClick={() => act({ t: "resolveTop" })}>RESOLVER</button>
+          <span className="hint">Resolvendo: {top?.text}. Em efeitos de texto, aplique o resultado com as ferramentas da mesa antes de resolver. Habilidades vão ao cemitério ao resolver.</span>
         </div>
       ) : (
         <>
@@ -379,9 +398,10 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
         <div className="hand">
           {game.players[view].hand.length === 0 && <p className="hint">Mão vazia.</p>}
           {game.players[view].hand.map((uid) => (
-            <button key={uid} className={`handcard ${sel === uid ? "sel" : ""}`} onClick={() => { setSel(uid); setMode(null); setPf(view === 0 ? "N" : "S"); }}>
+            <button key={uid} className={`handcard ${sel === uid ? "sel" : ""} ${onStack.has(uid) ? "onstack" : ""}`} onClick={() => { setSel(uid); setMode(null); setPf(view === 0 ? "N" : "S"); }}>
               <CardView card={defOf(game, uid)} />
               {game.revealed.includes(uid) && <span className="rev">revelada</span>}
+              {onStack.has(uid) && <span className="stk">NA PILHA</span>}
             </button>
           ))}
         </div>
@@ -501,7 +521,7 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
                   </div>
                 )}
                 {selDef.category === "relic" && <button className="btn" onClick={() => { setMode({ t: "attach", uid: sel }); setMsg(null); }}>Vincular a uma Unidade</button>}
-                {selDef.category === "ability" && <button className="btn" onClick={() => decl("ability", `Ativar Habilidade: ${selDef.name}`, game.owner[sel]) && setSel(null)}>Ativar Habilidade (vai para a pilha)</button>}
+                {selDef.category === "ability" && <button className="btn" onClick={() => decl("ability", `Ativar Habilidade: ${selDef.name}`, game.owner[sel], undefined, false, sel) && setSel(null)}>Ativar Habilidade (vai para a pilha)</button>}
                 <button className="who" onClick={() => act({ t: "revealCard", uid: sel })}>Revelar esta carta aos dois jogadores</button>
               </>
             )}
