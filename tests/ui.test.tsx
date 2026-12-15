@@ -97,3 +97,11 @@ test("pilha visual: cartas na corrente, marca NA PILHA na mão e botão RESOLVER
   g = run(g, { t: "pass", seat: 1 }); g = run(g, { t: "pass", seat: 0 });
   assert.match(render(g, 0), /RESOLVER/);
 });
+
+test("mesa em tela cheia: fases com botão Avançar, pilhas de deck/cemitério/exílio, mão embaixo", () => {
+  const g = newGame([{ u: 8, r: 8, f: 8, p: 1, a: 8 }, { u: 8, r: 8, f: 8, p: 1, a: 8 }], defs);
+  const html = render(g, 0).replace(/<!-- -->/g, ""); // o React separa textos com comentários
+  for (const t of ["Avançar ▸", "Cemitério", "Exílio", "Deck", "Revelar mão", "Mão de Ana (5)", "Registro", "Modo livre"]) assert.ok(html.includes(t), t);
+  assert.ok(!/Revelar topo|Olhar topo|Embaralhar/.test(html)); // as ações do deck ficam no menu ao clicar no deck
+  assert.equal((html.match(/class="pbox /g) ?? []).length, 2); // uma caixa por jogador
+});

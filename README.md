@@ -65,3 +65,7 @@ Verificação de tipos opcional: `npm run typecheck`.
 - Fichas: cópia de qualquer carta (menos Habilidade), com a marca FICHA. Podem ser posicionadas em qualquer casa livre; fichas de Relíquia são vinculadas a uma Unidade/Protagonista; fichas de Campo vão ao espaço de Campo. Ao sair do campo (destruída, exilada, desvinculada etc.) a ficha simplesmente desaparece: não vai ao cemitério, ao exílio nem à mão. Ficha de Unidade/Protagonista funciona como a carta original.
 - Setas de posicionamento: a faceta escura de cada ponta da estrela é pintada de azul; as pontas externas são pintadas de vermelho (ataque).
 - Habilidade usada da mão: a carta fica marcada "NA PILHA" até resolver e, ao resolver, vai direto ao cemitério. A pilha aparece como uma corrente de cartas (primeira à esquerda); ao começar a resolução surge o botão RESOLVER, que resolve o último item e passa ao anterior.
+
+## Mesa em tela cheia
+- A mesa ocupa toda a janela, sem rolar a página: fases e botão Avançar no topo; jogador, deck, cemitério, exílio, pilha e vida na coluna da esquerda; tabuleiro ao centro; carta selecionada e registro à direita; mão embaixo.
+- Clique no deck para abrir o menu (Comprar, Embaralhar, Buscar, Olhar topo, Revelar topo). Clique no cemitério ou no exílio para ver as cartas.

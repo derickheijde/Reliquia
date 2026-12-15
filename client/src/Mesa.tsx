@@ -82,32 +82,64 @@ function ZoneModal({ game, seat, z, act, onClose, onZoom }: { game: Game; seat: 
   );
 }
 
-function Bar({ game, seat, mine, act, open, name, tools }: { game: Game; seat: Seat; mine: boolean; act: Act; name?: string; tools?: { peek: () => void; revealTop: () => void; revealHand: () => void; token: () => void }; open: (seat: Seat, z: "deck" | "grave" | "exile") => void }) {
-  const p = game.players[seat];
+function ZonePile({ game, uids, label, onClick }: { game: Game; uids: string[]; label: string; onClick: () => void }) {
+  const top = uids.length ? defOf(game, uids[uids.length - 1]) : undefined;
   return (
-    <div className={`pbar s${seat}`}>
-      <strong>{name ?? `Jogador ${seat + 1}`}</strong>
-      <span className="pile" title={`Deck: ${p.deck.length} cartas`}><img src="/cards/back.webp" alt="" /><b>{p.deck.length}</b></span>
-      {!mine && <span className="backs" title={`Mão: ${p.hand.length} cartas`}>{Array.from({ length: Math.min(p.hand.length, 10) }, (_, i) => <img key={i} src="/cards/back.webp" alt="" />)}</span>}
-      <span className="life">
-        {[-5, -1].map((d) => <button key={d} className="qb" aria-label={`Vida ${d}`} onClick={() => act({ t: "life", seat, delta: d })}>{d}</button>)}
-        <b title="Vida">{p.life}</b>
-        {[1, 5].map((d) => <button key={d} className="qb" aria-label={`Vida +${d}`} onClick={() => act({ t: "life", seat, delta: d })}>+{d}</button>)}
-      </span>
-      <span>Mão: {p.hand.length}</span>
-      {mine ? (
-        <>
-          <button className="who" onClick={() => act({ t: "draw", seat })}>Comprar</button>
-          <button className="who" onClick={() => act({ t: "shuffle", seat })}>Embaralhar</button>
-          <button className="who" onClick={() => open(seat, "deck")}>Deck ({p.deck.length}): buscar</button>
-          <button className="who" onClick={tools?.peek}>Olhar topo</button>
-          <button className="who" onClick={tools?.revealTop}>Revelar topo</button>
-          <button className="who" onClick={tools?.revealHand}>Revelar mão</button>
-          <button className="who" onClick={tools?.token}>Criar ficha</button>
-        </>
-      ) : <span>Deck: {p.deck.length}</span>}
-      <button className="who" onClick={() => open(seat, "grave")}>Cemitério ({p.grave.length})</button>
-      <button className="who" onClick={() => open(seat, "exile")}>Exílio ({p.exile.length})</button>
+    <button className="zpile" onClick={onClick} title={`${label}: ${uids.length} carta${uids.length === 1 ? "" : "s"}. Clique para ver.`}>
+      <span className="zp-img">{top ? <CardView card={top} token={!!game.tokens?.[uids[uids.length - 1]]} /> : <span className="zp-empty" />}<span className="zp-n">{uids.length}</span></span>
+      <span className="zp-l">{label}</span>
+    </button>
+  );
+}
+
+type Tools = { peek: () => void; revealTop: () => void; revealHand: () => void; token: () => void };
+
+function PlayerBox({ game, seat, mine, act, open, name, tools }: { game: Game; seat: Seat; mine: boolean; act: Act; name?: string; tools?: Tools; open: (seat: Seat, z: "deck" | "grave" | "exile") => void }) {
+  const p = game.players[seat];
+  const [menu, setMenu] = useState(false);
+  const revealed = p.hand.filter((u) => game.revealed.includes(u));
+  const go = (f: () => void) => () => { setMenu(false); f(); };
+  return (
+    <div className={`pbox s${seat}`}>
+      <div className="pb-head">
+        <strong>{name ?? `Jogador ${seat + 1}`}</strong>
+        <span className="life">
+          {[-5, -1].map((d) => <button key={d} className="qb" aria-label={`Vida ${d}`} onClick={() => act({ t: "life", seat, delta: d })}>{d}</button>)}
+          <b title="Vida">{p.life}</b>
+          {[1, 5].map((d) => <button key={d} className="qb" aria-label={`Vida +${d}`} onClick={() => act({ t: "life", seat, delta: d })}>+{d}</button>)}
+        </span>
+      </div>
+      <div className="pb-piles">
+        <span className="dpile-wrap">
+          <button className="zpile" disabled={!mine} onClick={() => setMenu((v) => !v)} title={mine ? "Deck: clique para ver as opções" : `Deck: ${p.deck.length} cartas`}>
+            <span className="zp-img"><img src="/cards/back.webp" alt="" /><span className="zp-n">{p.deck.length}</span></span>
+            <span className="zp-l">Deck</span>
+          </button>
+          {mine && menu && (
+            <>
+              <div className="backdrop" onClick={() => setMenu(false)} />
+              <div className="menu" role="menu" aria-label="Opções do deck">
+                <button role="menuitem" onClick={go(() => act({ t: "draw", seat }))}>Comprar</button>
+                <button role="menuitem" onClick={go(() => act({ t: "shuffle", seat }))}>Embaralhar</button>
+                <button role="menuitem" onClick={go(() => open(seat, "deck"))}>Buscar no deck</button>
+                <button role="menuitem" onClick={go(() => tools?.peek())}>Olhar a carta do topo</button>
+                <button role="menuitem" onClick={go(() => tools?.revealTop())}>Revelar a carta do topo</button>
+              </div>
+            </>
+          )}
+        </span>
+        <ZonePile game={game} uids={p.grave} label="Cemitério" onClick={() => open(seat, "grave")} />
+        <ZonePile game={game} uids={p.exile} label="Exílio" onClick={() => open(seat, "exile")} />
+        {!mine && (
+          <span className="zpile hand-pile" title={`Mão: ${p.hand.length} cartas`}>
+            <span className="zp-img"><img src="/cards/back.webp" alt="" /><span className="zp-n">{p.hand.length}</span></span>
+            <span className="zp-l">Mão</span>
+          </span>
+        )}
+      </div>
+      {!mine && revealed.length > 0 && (
+        <div className="pb-rev"><span className="zp-l">Reveladas:</span>{revealed.map((uid) => <span key={uid} className="rv-mini"><CardView card={defOf(game, uid)} /></span>)}</div>
+      )}
     </div>
   );
 }
@@ -265,44 +297,38 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
     : lost.length === 1 ? `${label(lost[0])} está em condição de derrota (${game.players[lost[0]].life <= 0 ? "vida em 0" : "tentou comprar sem cartas"}).` : null;
 
   const stackUI = (
-    <div className="panel">
+    <div className="stackp">
       <div className="stackhead"><b>Pilha</b><span className="hint">Prioridade: {label(prio)}{game.resolving ? " · resolvendo" : ""}</span></div>
-      {game.phase === "battleDamage" && <p className="hint">Etapa de dano: só podem ser ativadas Habilidades que causam dano e Habilidades desencadeadas.</p>}
-      {game.stack.length === 0 ? <p className="hint">Vazia: só quem tem a prioridade pode agir.</p> : (
-        <div className="chain" aria-label="Corrente da pilha">
-          {game.stack.map((it, i) => {
-            const cu = stackCardUid(it);
-            const c = cu ? defOf(game, cu) : undefined;
-            const isTop = i === game.stack.length - 1;
-            return (
-              <Fragment key={it.id}>
-                {i > 0 && <span className="chain-arrow" aria-hidden="true">›</span>}
-                <div className={`link ${isTop ? "top" : ""} ${isTop && game.resolving ? "now" : ""}`}>
-                  <span className="lk-n">{i + 1}</span>
-                  <b className="lk-who">{label(it.owner)}</b>
-                  {c ? <CardView card={c} token={!!game.tokens?.[cu!]} /> : <div className="lk-text">{it.text}</div>}
-                  {c && <span className="lk-act">{it.text}</span>}
-                </div>
-              </Fragment>
-            );
-          })}
-        </div>
-      )}
-      {game.stack.length > 1 && <p className="hint">A pilha resolve de trás para frente: o último da corrente (à direita) resolve primeiro.</p>}
+      {game.phase === "battleDamage" && <p className="hint tiny">Etapa de dano: só Habilidades que causam dano e Habilidades desencadeadas.</p>}
+      <div className="chain-v" aria-label="Corrente da pilha">
+        {game.stack.length === 0 && <p className="hint tiny">Vazia: só quem tem a prioridade pode agir.</p>}
+        {[...game.stack].map((it, i) => ({ it, i })).reverse().map(({ it, i }) => {
+          const cu = stackCardUid(it);
+          const c = cu ? defOf(game, cu) : undefined;
+          const isTop = i === game.stack.length - 1;
+          return (
+            <div key={it.id} className={`link ${isTop ? "top" : ""} linkv ${isTop && game.resolving ? "now" : ""}`}>
+              <span className="lk-n">{i + 1}</span>
+              {c ? <button className="lk-card" onClick={() => setZoom(c)} aria-label={`Ampliar ${c.name}`}><CardView card={c} token={!!game.tokens?.[cu!]} /></button> : <span className="lk-nocard" />}
+              <span className="lk-info"><b>{label(it.owner)}</b><span>{it.text}</span>{isTop && game.stack.length > 1 && <em>resolve primeiro</em>}</span>
+            </div>
+          );
+        })}
+      </div>
       {game.resolving ? (
-        <div className="row">
+        <div className="stack-actions">
           <button className="btn big" onClick={() => act({ t: "resolveTop" })}>RESOLVER</button>
-          <span className="hint">Resolvendo: {top?.text}. Em efeitos de texto, aplique o resultado com as ferramentas da mesa antes de resolver. Habilidades vão ao cemitério ao resolver.</span>
+          <span className="hint tiny">Em efeitos de texto, aplique o resultado com as ferramentas antes. Habilidades vão ao cemitério ao resolver.</span>
         </div>
       ) : (
-        <>
+        <div className="stack-actions">
           {game.stack.length > 0 && <button className="btn" disabled={fixedSeat !== undefined && fixedSeat !== prio} onClick={() => act({ t: "pass", seat: prio })}>Passar prioridade</button>}
-          <div className="row">
-            <input value={fx} onChange={(e) => setFx(e.target.value)} placeholder="Efeito ou Habilidade (texto livre)" aria-label="Texto do efeito" />
-            <button className="who" onClick={() => { if (fx.trim() && decl("effect", fx.trim(), mySeat, undefined, trig)) setFx(""); }}>Adicionar à pilha</button>
+          <div className="fx-row">
+            <input value={fx} onChange={(e) => setFx(e.target.value)} placeholder="Efeito ou Habilidade (texto)" aria-label="Texto do efeito" onKeyDown={(e) => { if (e.key === "Enter" && fx.trim() && decl("effect", fx.trim(), mySeat, undefined, trig)) setFx(""); }} />
+            <button className="who mini" title="Adicionar à pilha" onClick={() => { if (fx.trim() && decl("effect", fx.trim(), mySeat, undefined, trig)) setFx(""); }}>+</button>
+            <label className="chk mini" title="Efeito desencadeado: não passa a prioridade; quem tem a prioridade ordena primeiro"><input type="checkbox" checked={trig} onChange={(e) => setTrig(e.target.checked)} />⚡</label>
           </div>
-          <label className="chk"><input type="checkbox" checked={trig} onChange={(e) => setTrig(e.target.checked)} /> Efeito desencadeado (não passa a prioridade; quem tem a prioridade ordena primeiro)</label>
-        </>
+        </div>
       )}
     </div>
   );
@@ -339,30 +365,46 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
 
   return (
     <section className="mesa">
-      <div className="mesa-main">
-        {notice && <p className="warn">{notice}</p>}
+      <header className="mtop">
         <div className="phasebar" aria-label="Fases do turno">
           {PHASES.map((p) => <span key={p} className={`ph ${p === game.phase ? "on" : ""}`}>{PHASE_LABEL[p]}</span>)}
+          <button className="adv" title={`Avançar para: ${nextLabel}`} onClick={() => decl("phase", `Avançar: ${nextLabel}`, mySeat, { t: "advance" })}>Avançar ▸</button>
         </div>
-        {outcome && <p className="error banner" role="alert">{outcome}</p>}
-        <div className="turnbar">
-          <span>Turno <b>{game.turn}</b> · vez de {label(game.active)}</span>
-          <button className="btn" onClick={() => decl("phase", `Avançar: ${nextLabel}`, mySeat, { t: "advance" })}>Avançar fase</button>
+        <div className="mtop-r">
+          <span className="turn">Turno <b>{game.turn}</b> · vez de {label(game.active)}</span>
           {game.phase === "draw" && ([0, 1] as Seat[]).map((s) => {
             if ((game.drawn ?? [-1, -1])[s] === game.turn) return <span key={s} className="hint">{label(s)} já comprou</span>;
             if (fixedSeat !== undefined && s !== fixedSeat) return <span key={s} className="hint">Aguardando {label(s)} comprar</span>;
-            return <button key={s} className="who" onClick={() => act({ t: "drawStep", seat: s })}>Comprar: {label(s)}</button>;
+            return <button key={s} className="who mini" onClick={() => act({ t: "drawStep", seat: s })}>Comprar: {label(s)}</button>;
           })}
-          {game.free && <button className="who" onClick={() => act({ t: "nextTurn" })}>Próximo turno</button>}
-          {rv && rv.id === seenReveal && <button className="who" onClick={() => setSeenReveal(0)}>Última revelação</button>}
-          <label className="chk"><input type="checkbox" checked={game.free} onChange={(e) => act({ t: "free", on: e.target.checked })} /> Modo livre (ignora limites de movimento)</label>
-          {fixedSeat === undefined && <button className="who" onClick={() => { setView(opp); setSel(null); setMode(null); }}>Ver como Jogador {opp + 1}</button>}
-          <button className="who" onClick={() => { if (window.confirm(fixedSeat === undefined ? "Sair da mesa? A partida de teste será perdida." : "Sair da sala? Você não poderá voltar a esta partida.")) onExit(); }}>Sair</button>
+          {outcome && <span className="derrota" role="alert">{outcome}</span>}
+          {game.free && <button className="who mini" onClick={() => act({ t: "nextTurn" })}>Próximo turno</button>}
+          {rv && rv.id === seenReveal && <button className="who mini" onClick={() => setSeenReveal(0)}>Última revelação</button>}
+          <button className="who mini" onClick={tools.token} title="Criar uma cópia de uma carta, com a marca FICHA">+ Ficha</button>
+          <label className="chk mini" title="Ignora os limites de movimento e posicionamento e a pilha"><input type="checkbox" checked={game.free} onChange={(e) => act({ t: "free", on: e.target.checked })} /> Modo livre</label>
+          {fixedSeat === undefined && <button className="who mini" onClick={() => { setView(opp); setSel(null); setMode(null); }}>Ver como Jogador {opp + 1}</button>}
+          <button className="who mini" onClick={() => { if (window.confirm(fixedSeat === undefined ? "Sair da mesa? A partida de teste será perdida." : "Sair da sala? Você não poderá voltar a esta partida.")) onExit(); }}>Sair</button>
         </div>
+      </header>
+
+      <div className="mleft">
+        <PlayerBox game={game} seat={opp} mine={false} act={act} open={open} name={label(opp)} />
         {stackUI}
-        <Bar game={game} seat={opp} mine={false} act={act} open={open} name={label(opp)} />
-        <div className="board-wrap">
-          <div className="board">
+        <PlayerBox game={game} seat={view} mine act={act} open={open} name={label(view)} tools={tools} />
+      </div>
+
+      <div className="mcenter">
+        <div className="toasts">
+          {notice && <p className="toast warn">{notice}</p>}
+          {msg && <p className="toast err" role="alert">{msg} <button className="x" aria-label="Fechar aviso" onClick={() => setMsg(null)}>×</button></p>}
+          {mode && (
+            <p className="toast info">
+              {mode.t === "attach" ? "Escolha a Unidade que receberá a Relíquia." : mode.t === "move" ? "Escolha uma casa destacada para mover." : "Escolha uma casa destacada para posicionar."}{" "}
+              <button className="who mini" onClick={() => setMode(null)}>Cancelar</button>
+            </p>
+          )}
+        </div>
+        <div className="board">
             {rows.map((r) => (
               <Fragment key={r}>
                 {r === 2 ? fieldSlot(view) : <div />}
@@ -379,44 +421,11 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
                 {r === 2 ? fieldSlot(opp) : <div />}
               </Fragment>
             ))}
-          </div>
         </div>
-        {(game.staged ?? []).length > 0 && (
-          <div className="panel staged">
-            <b>Fichas aguardando um lugar</b>
-            <div className="hand">
-              {(game.staged ?? []).map((uid) => (
-                <button key={uid} className={`handcard ${sel === uid ? "sel" : ""}`} onClick={() => { setSel(uid); setMode(null); setPf(game.owner[uid] === 0 ? "N" : "S"); }}>
-                  <CardView card={defOf(game, uid)} token />
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <Bar game={game} seat={view} mine act={act} open={open} name={label(view)} tools={tools} />
-        <h3 className="hl3">Mão de {label(view)}</h3>
-        <div className="hand">
-          {game.players[view].hand.length === 0 && <p className="hint">Mão vazia.</p>}
-          {game.players[view].hand.map((uid) => (
-            <button key={uid} className={`handcard ${sel === uid ? "sel" : ""} ${onStack.has(uid) ? "onstack" : ""}`} onClick={() => { setSel(uid); setMode(null); setPf(view === 0 ? "N" : "S"); }}>
-              <CardView card={defOf(game, uid)} />
-              {game.revealed.includes(uid) && <span className="rev">revelada</span>}
-              {onStack.has(uid) && <span className="stk">NA PILHA</span>}
-            </button>
-          ))}
-        </div>
-        <p className="hint">Mão de {label(opp)}: {game.players[opp].hand.length} carta(s) ocultas{oppRevealed.length ? `, ${oppRevealed.length} revelada(s):` : "."}</p>
-        {oppRevealed.length > 0 && <div className="hand">{oppRevealed.map((uid) => <div key={uid} className="handcard"><CardView card={defOf(game, uid)} /></div>)}</div>}
       </div>
 
       <aside className="side">
-        {msg && <p className="error" role="alert">{msg}</p>}
-        {mode && (
-          <p className="modehint">
-            {mode.t === "attach" ? "Escolha a Unidade que receberá a Relíquia." : mode.t === "move" ? "Escolha uma casa destacada para mover." : "Escolha uma casa destacada para posicionar."}{" "}
-            <button className="who" onClick={() => setMode(null)}>Cancelar</button>
-          </p>
-        )}
+        <div className="sidescroll">
         {sel && selLoc && selDef ? (
           <div className="selbox">
             <div className="selcard"><CardView card={selDef} token={!!game.tokens?.[sel]} /></div>
@@ -533,10 +542,44 @@ export function Table({ game, setGame, onExit, fixedSeat, names, notice }: { gam
             )}
           </div>
         ) : <p className="hint">Clique em uma carta da mão ou do tabuleiro para ver as ações.</p>}
-        {combatUI}
-        <h3 className="hl3">Registro</h3>
-        <ol className="log">{game.log.slice(0, 14).map((l, i) => <li key={i}>{l}</li>)}</ol>
+          {combatUI}
+        </div>
+        <div className="logbox">
+          <b>Registro</b>
+          <ol className="log">{game.log.slice(0, 14).map((l, i) => <li key={i}>{l}</li>)}</ol>
+        </div>
       </aside>
+
+      <div className="mhand">
+        <div className="mh-main">
+          <div className="mh-head">
+            <span>Mão de {label(view)} ({game.players[view].hand.length})</span>
+            <button className="linklike" onClick={tools.revealHand} title="Mostra a sua mão inteira aos dois jogadores">Revelar mão</button>
+          </div>
+          <div className="hand">
+            {game.players[view].hand.length === 0 && <p className="hint">Mão vazia.</p>}
+            {game.players[view].hand.map((uid) => (
+              <button key={uid} className={`handcard ${sel === uid ? "sel" : ""} ${onStack.has(uid) ? "onstack" : ""}`} onClick={() => { setSel(uid); setMode(null); setPf(view === 0 ? "N" : "S"); }}>
+                <CardView card={defOf(game, uid)} />
+                {game.revealed.includes(uid) && <span className="rev">revelada</span>}
+                {onStack.has(uid) && <span className="stk">NA PILHA</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+        {(game.staged ?? []).length > 0 && (
+          <div className="mh-tokens">
+            <div className="mh-head"><span>Fichas aguardando um lugar</span></div>
+            <div className="hand">
+              {(game.staged ?? []).map((uid) => (
+                <button key={uid} className={`handcard ${sel === uid ? "sel" : ""}`} onClick={() => { setSel(uid); setMode(null); setPf(game.owner[uid] === 0 ? "N" : "S"); }}>
+                  <CardView card={defOf(game, uid)} token />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
 
       {tokenOpen && (
         <TokenModal
