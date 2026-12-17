@@ -69,3 +69,8 @@ Verificação de tipos opcional: `npm run typecheck`.
 ## Mesa em tela cheia
 - A mesa ocupa toda a janela, sem rolar a página: fases e botão Avançar no topo; jogador, deck, cemitério, exílio, pilha e vida na coluna da esquerda; tabuleiro ao centro; carta selecionada e registro à direita; mão embaixo.
 - Clique no deck para abrir o menu (Comprar, Embaralhar, Buscar, Olhar topo, Revelar topo). Clique no cemitério ou no exílio para ver as cartas.
+
+## Layout das zonas e Habilidades com alvo
+- Zonas ao redor do tabuleiro, sempre do ponto de vista de quem joga: seu Campo à esquerda e o do oponente à direita; seu deck embaixo à esquerda; seu exílio e cemitério embaixo à direita; o cemitério e o exílio do oponente em cima à esquerda e o deck dele em cima à direita.
+- Coluna esquerda: mão do oponente (versos), vida dele, pilha e vida de quem joga. Coluna direita: caixa da carta e do efeito, e caixa de ações. O registro é uma janela minimizável no canto inferior direito.
+- Unidades e Protagonistas (na mão ou no campo) e Habilidades (na mão) têm "Ativar Habilidade" e "Ativar Habilidade com alvo". Ambas vão para a pilha; na versão com alvo, quem ativa escolhe uma Unidade em campo, um Campo ou um jogador, e o alvo fica destacado enquanto o item estiver na pilha.

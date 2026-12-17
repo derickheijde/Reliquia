@@ -346,3 +346,26 @@ test("corrente: Chamado, Fogo, Chamado, Escudo resolvem de trás para frente e v
   assert.equal(g.players[0].grave.length, 2); assert.equal(g.players[1].grave.length, 2);
   assert.equal(g.stack.length, 0); assert.equal(g.resolving, false);
 });
+
+test("Habilidade de Unidade (mão ou campo) e com alvo: vai para a pilha, valida o alvo e a carta não sai do lugar", () => {
+  let { g, uid } = put(fresh(), 0, "uni-1", 2, 4);
+  const enemy = put(g, 1, "uni-1", 2, 0); g = enemy.g;
+  const fld = give(g, 1, "cam-1"); g = run(g, { t: "field", uid: fld, flipped: false });
+  const d = (extra: Partial<Extract<Action, { t: "declare" }>>): Action => ({ t: "declare", seat: 0, kind: "ability", text: "Ativar Habilidade: Guerreiro", ...extra });
+  g = run(g, d({ src: uid }));                                  // sem alvo, Unidade no campo
+  assert.equal(g.stack[0].src, uid);
+  g = run(g, { t: "pass", seat: 1 }); g = run(g, { t: "pass", seat: 0 }); g = run(g, { t: "resolveTop" });
+  assert.ok(g.units.some((u) => u.uid === uid) && g.players[0].grave.length === 0); // a Unidade continua no campo
+  for (const bad_t of ["u:nao-existe", "f:0", "p:2", "xyz"]) bad(g, d({ src: uid, target: bad_t }), /Alvo inválido/);
+  for (const ok_t of [`u:${enemy.uid}`, "f:1", "p:1", "p:0"]) { const r = run(g, d({ src: uid, target: ok_t })); assert.equal(r.stack[0].target, ok_t); }
+  bad(g, d({ src: enemy.uid }), /sua mão ou no seu campo/);       // Unidade do oponente
+  const hab = give(g, 0, "hab-1");
+  bad(g, d({ src: hab }), /Só Unidades/);                          // Habilidade da mão usa "card", não "src"
+  const hand = give(g, 0, "uni-1");
+  const h = run(g, d({ src: hand }));                              // Unidade na mão
+  assert.ok(h.players[0].hand.includes(hand) && h.stack[0].src === hand);
+  // Habilidade da mão com alvo: ao resolver vai ao cemitério
+  const t = run(g, d({ card: hab, target: `u:${enemy.uid}` }));
+  const r2 = run(run(run(t, { t: "pass", seat: 1 }), { t: "pass", seat: 0 }), { t: "resolveTop" });
+  assert.ok(r2.players[0].grave.includes(hab) && !r2.players[0].hand.includes(hab));
+});

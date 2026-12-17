@@ -45,7 +45,7 @@ test("Mesa renderiza em todas as fases, nas duas visões, com pilha, combate e d
     }
   }
   g = run(g, { t: "revealHand", seat: 0 });
-  assert.match(render(g, 1), /revelou a mão/);
+  assert.match(render(g, 1).replace(/<!-- -->/g, ""), /revelou a mão/);
   g.phase = "battleDamage"; g.stack = []; g = run(g, { t: "calcDamage" });
   assert.match(render(g, 0), /Danos calculados/);
   g.units[0].hp = 0;
@@ -104,4 +104,17 @@ test("mesa em tela cheia: fases com botão Avançar, pilhas de deck/cemitério/e
   for (const t of ["Avançar ▸", "Cemitério", "Exílio", "Deck", "Revelar mão", "Mão de Ana (5)", "Registro", "Modo livre"]) assert.ok(html.includes(t), t);
   assert.ok(!/Revelar topo|Olhar topo|Embaralhar/.test(html)); // as ações do deck ficam no menu ao clicar no deck
   assert.equal((html.match(/class="pbox /g) ?? []).length, 2); // uma caixa por jogador
+});
+
+test("zonas ao redor do tabuleiro e alvo na pilha", () => {
+  let g = newGame([{ u: 8, r: 8, f: 8, p: 1, a: 8 }, { u: 8, r: 8, f: 8, p: 1, a: 8 }], defs);
+  g.phase = "main1A";
+  const un = g.players[0].deck.find((x) => g.inst[x] === "u")!;
+  g.players[0].deck = g.players[0].deck.filter((x) => x !== un); g.players[0].hand.push(un);
+  g.free = true; g = run(g, { t: "place", uid: un, col: 2, row: 4, facing: "N", how: "normal" }); g.free = false;
+  const html = render(g, 0).replace(/<!-- -->/g, "");
+  for (const z of ["Cemitério J1", "Exílio J1", "Deck J1", "Cemitério J2", "Exílio J2", "Deck J2", "Campo J1", "Campo J2"]) assert.ok(html.includes(z), z);
+  g = run(g, { t: "declare", seat: 0, kind: "ability", text: "Ativar Habilidade com alvo", src: un, target: "p:1" });
+  const h2 = render(g, 1).replace(/<!-- -->/g, ""); // o jogador 2 vê o mesmo arranjo e o alvo
+  assert.ok(h2.includes("alvo: Bia") && h2.includes("targeted") && h2.includes("Cemitério J1"));
 });

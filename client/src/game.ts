@@ -25,7 +25,7 @@ export const PHASE_LABEL: Record<Phase, string> = {
   main2A: "Fase Principal 2A", main2B: "Fase Principal 2B", end: "Final do turno",
 };
 export type StackKind = "place" | "moveUnit" | "rotate" | "field" | "attach" | "ability" | "effect" | "phase";
-export interface StackItem { id: number; owner: Seat; kind: StackKind; text: string; action?: Action; card?: string } // card: Habilidade usada da mão
+export interface StackItem { id: number; owner: Seat; kind: StackKind; text: string; action?: Action; card?: string; src?: string; target?: string } // card: Habilidade usada da mão (vai ao cemitério); src: carta que ativa a Habilidade (Unidade); target: alvo (u:<uid>, f:<assento>, p:<assento>)
 export interface Combat { choices: Record<string, string>; pending: { unit: Record<string, number>; player: [number, number] } | null }
 const MAIN: Phase[] = ["main1A", "main1B", "main2A", "main2B"];
 const ABILITY_OK: Phase[] = [...MAIN, "standby", "battleStart", "battleDamage", "end"];
@@ -95,7 +95,7 @@ export type Action =
   | { t: "revealHand"; seat: Seat }
   | { t: "markerAdd"; uid: string; kind: MarkerKind; name?: string }
   | { t: "markerAdj"; uid: string; key: string; field: "n" | "atk" | "hp"; delta: number }
-  | { t: "declare"; seat: Seat; kind: StackKind; text: string; action?: Action; trigger?: boolean; card?: string }
+  | { t: "declare"; seat: Seat; kind: StackKind; text: string; action?: Action; trigger?: boolean; card?: string; src?: string; target?: string }
   | { t: "pass"; seat: Seat }
   | { t: "resolveTop" }
   | { t: "advance" }
@@ -239,6 +239,7 @@ function calcDamage(g: Game): NonNullable<Combat["pending"]> {
 /** Carta ligada a um item da pilha (para mostrá-la na corrente). */
 export function stackCardUid(it: StackItem): string | undefined {
   if (it.card) return it.card;
+  if (it.src) return it.src;
   const a = it.action;
   if (!a) return undefined;
   if (a.t === "place" || a.t === "moveUnit" || a.t === "rotate" || a.t === "field") return a.uid;
@@ -404,8 +405,19 @@ export function applyAction(prev: Game, a: Action): Result {
         if (defOf(g, a.card)?.category !== "ability") return fail("Esta carta não é uma Habilidade.");
         if (g.stack.some((i) => i.card === a.card)) return fail("Esta Habilidade já está na pilha.");
       }
+      if (a.src) {
+        const loc = locate(g, a.src);
+        const owner = loc?.z === "unit" ? loc.unit.owner : loc?.z === "hand" ? loc.seat : null;
+        if (a.kind !== "ability" || !loc || owner !== a.seat || (loc.z !== "unit" && loc.z !== "hand")) return fail("A Unidade precisa estar na sua mão ou no seu campo para ativar a Habilidade.");
+        if (!isUnitLike(defOf(g, a.src))) return fail("Só Unidades e Protagonistas ativam Habilidade por aqui.");
+      }
+      if (a.target !== undefined) {
+        const [k, v] = a.target.split(":");
+        const ok = (k === "u" && g.units.some((u) => u.uid === v)) || (k === "f" && (v === "0" || v === "1") && !!g.players[Number(v) as Seat].field) || (k === "p" && (v === "0" || v === "1"));
+        if (!ok) return fail("Alvo inválido: escolha uma Unidade em campo, um Campo ou um jogador.");
+      }
       if (a.action) { const r = applyAction(prev, a.action); if (r.error) return fail(r.error); }
-      g.stack.push({ id: g.nextId++, owner: a.seat, kind: a.kind, text: a.text, action: a.action, card: a.card });
+      g.stack.push({ id: g.nextId++, owner: a.seat, kind: a.kind, text: a.text, action: a.action, card: a.card, src: a.src, target: a.target });
       g.priority = a.trigger ? holder : other(a.seat);
       g.passes = 0;
       log(`${who(a.seat)} ${a.trigger ? "desencadeou" : "ativou"}: ${a.text}`);
